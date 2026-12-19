@@ -1,0 +1,29 @@
+# Caddy 2 reverse proxy configuration for Pano API, tiles & media
+# Works with a custom domain (api.pano.zm) OR a free VPS hostname such as
+# <your-vps-ip>.sslip.io or <your-name>.duckdns.org via API_DOMAIN env var.
+
+{$API_DOMAIN:localhost} {
+    encode zstd gzip
+
+    header {
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+    }
+
+    handle /tiles/* {
+        reverse_proxy api:8000
+    }
+
+    handle /media/* {
+        reverse_proxy api:8000
+    }
+
+    handle /api/* {
+        reverse_proxy api:8000
+    }
+
+    handle {
+        respond "Pano API server online" 200
+    }
+}

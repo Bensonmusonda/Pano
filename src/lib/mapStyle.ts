@@ -1,3 +1,4 @@
+import { BLACK, WHITE, layers, type Flavor } from '@protomaps/basemaps';
 import {
   addProtocol,
   setWorkerUrl,
@@ -9,6 +10,8 @@ import { env } from '../config/env';
 
 const OPENFREEMAP_LIGHT_URL = 'https://tiles.openfreemap.org/styles/positron';
 const OPENFREEMAP_DARK_URL = 'https://tiles.openfreemap.org/styles/dark';
+const PROTOMAPS_SPRITE_LIGHT = 'https://protomaps.github.io/basemaps-assets/sprites/v4/light';
+const PROTOMAPS_SPRITE_DARK = 'https://protomaps.github.io/basemaps-assets/sprites/v4/dark';
 
 let pmtilesRegistered = false;
 let workerConfigured = false;
@@ -67,6 +70,59 @@ export function ensurePmtilesProtocol(): void {
   pmtilesRegistered = true;
 }
 
+function buildPanoProtomapsFlavor(theme: 'light' | 'dark', colors: MapThemeColors): Flavor {
+  const base = theme === 'dark' ? BLACK : WHITE;
+  const land = colors.land || base.earth;
+  const roadMajor = colors.roadMajor || base.major;
+  const roadMinor = colors.roadMinor || base.minor_a;
+  const park = colors.park || base.park_b;
+  const water = colors.water || base.water;
+  const building = colors.building || base.buildings;
+  const label = colors.label || base.subplace_label;
+  const cityLabel = colors.textPrimary || base.city_label;
+  const halo = theme === 'dark' ? colors.surface || '#191919' : '#FFFFFF';
+
+  return {
+    ...base,
+    background: land,
+    earth: land,
+    park_a: park,
+    park_b: park,
+    wood_a: park,
+    wood_b: park,
+    scrub_a: park,
+    scrub_b: park,
+    water,
+    buildings: building,
+    other: roadMinor,
+    minor_service: roadMinor,
+    minor_a: roadMinor,
+    minor_b: roadMajor,
+    link: roadMajor,
+    major: roadMajor,
+    highway: roadMajor,
+    bridges_minor: roadMinor,
+    bridges_link: roadMajor,
+    bridges_major: roadMajor,
+    bridges_highway: roadMajor,
+    minor_casing: land,
+    major_casing_early: roadMinor,
+    major_casing_late: roadMinor,
+    highway_casing_early: roadMinor,
+    highway_casing_late: roadMinor,
+    roads_label_minor: label,
+    roads_label_minor_halo: halo,
+    roads_label_major: label,
+    roads_label_major_halo: halo,
+    subplace_label: label,
+    subplace_label_halo: halo,
+    city_label: cityLabel,
+    city_label_halo: halo,
+    address_label: label,
+    address_label_halo: halo,
+  };
+}
+
 export function getMapBaseStyle(theme: 'light' | 'dark'): string | StyleSpecification {
   ensureMapWorker();
 
@@ -76,9 +132,12 @@ export function getMapBaseStyle(theme: 'light' | 'dark'): string | StyleSpecific
     const pmtilesSourceUrl = env.pmtilesUrl.startsWith('pmtiles://')
       ? env.pmtilesUrl
       : `pmtiles://${env.pmtilesUrl}`;
+    const flavor = buildPanoProtomapsFlavor(theme, colors);
 
     return {
       version: 8,
+      glyphs: env.pmtilesGlyphsUrl,
+      sprite: theme === 'dark' ? PROTOMAPS_SPRITE_DARK : PROTOMAPS_SPRITE_LIGHT,
       sources: {
         protomaps: {
           type: 'vector',
@@ -86,49 +145,7 @@ export function getMapBaseStyle(theme: 'light' | 'dark'): string | StyleSpecific
           attribution: '© OpenStreetMap contributors',
         },
       },
-      layers: [
-        {
-          id: 'background',
-          type: 'background',
-          paint: { 'background-color': colors.land },
-        },
-        {
-          id: 'water',
-          type: 'fill',
-          source: 'protomaps',
-          'source-layer': 'water',
-          paint: { 'fill-color': colors.water },
-        },
-        {
-          id: 'landuse-park',
-          type: 'fill',
-          source: 'protomaps',
-          'source-layer': 'landuse',
-          paint: { 'fill-color': colors.park },
-        },
-        {
-          id: 'buildings',
-          type: 'fill',
-          source: 'protomaps',
-          'source-layer': 'buildings',
-          paint: { 'fill-color': colors.building },
-        },
-        {
-          id: 'roads-minor',
-          type: 'line',
-          source: 'protomaps',
-          'source-layer': 'roads',
-          paint: { 'line-color': colors.roadMinor, 'line-width': 1.2 },
-        },
-        {
-          id: 'roads-major',
-          type: 'line',
-          source: 'protomaps',
-          'source-layer': 'roads',
-          filter: ['in', ['get', 'pmap:kind'], ['literal', ['highway', 'major_road']]],
-          paint: { 'line-color': colors.roadMajor, 'line-width': 2.6 },
-        },
-      ],
+      layers: layers('protomaps', flavor, { lang: 'en' }) as StyleSpecification['layers'],
     };
   }
 
@@ -164,25 +181,37 @@ export function applyPanoCartography(map: MapLibreMap): void {
     if (layer.type === 'background') {
       setPaintSafe(layer.id, 'background-color', c.land);
     } else if (layer.type === 'fill') {
-      if (id === 'water' || id.startsWith('water_')) {
-        setPaintSafe(layer.id, 'fill-color', c.water);
-      } else if (id === 'park' || id === 'landuse_park' || id === 'landcover_wood') {
-        setPaintSafe(layer.id, 'fill-color', c.park);
-      } else if (id === 'building') {
-        setPaintSafe(layer.id, 'fill-color', c.building);
-      } else if (id === 'landuse_residential') {
+      if (id === 'earth' || id === 'landuse_residential') {
         setPaintSafe(layer.id, 'fill-color', c.land);
+      } else if (id === 'water' || id.startsWith('water_')) {
+        setPaintSafe(layer.id, 'fill-color', c.water);
+      } else if (
+        id === 'park' ||
+        id === 'landuse_park' ||
+        id === 'landuse_urban_green' ||
+        id === 'landcover_wood'
+      ) {
+        setPaintSafe(layer.id, 'fill-color', c.park);
+      } else if (id === 'building' || id === 'buildings') {
+        setPaintSafe(layer.id, 'fill-color', c.building);
       }
     } else if (layer.type === 'line') {
-      if (id === 'waterway') {
+      if (id === 'waterway' || id === 'water_river' || id === 'water_stream') {
         setPaintSafe(layer.id, 'line-color', c.water);
       } else if (
+        id === 'roads_major' ||
+        id === 'roads_highway' ||
+        id === 'roads_bridges_major' ||
+        id === 'roads_bridges_highway' ||
         id === 'highway_major_inner' ||
         id === 'highway_motorway_inner' ||
         id === 'highway_motorway_bridge_inner'
       ) {
         setPaintSafe(layer.id, 'line-color', c.roadMajor);
       } else if (
+        id === 'roads_minor' ||
+        id === 'roads_other' ||
+        id === 'roads_minor_service' ||
         id === 'highway_minor' ||
         id === 'highway_path' ||
         id === 'highway_major_casing' ||
@@ -191,7 +220,12 @@ export function applyPanoCartography(map: MapLibreMap): void {
         setPaintSafe(layer.id, 'line-color', c.roadMinor);
       }
     } else if (layer.type === 'symbol') {
-      if (id.includes('place') || id.includes('label') || id.includes('highway_name')) {
+      if (
+        id.includes('place') ||
+        id.includes('label') ||
+        id.includes('highway_name') ||
+        id.startsWith('roads_labels_')
+      ) {
         setPaintSafe(layer.id, 'text-color', c.label);
       }
     }

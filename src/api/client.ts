@@ -3,17 +3,34 @@ import { env } from '../config/env';
 export class ApiError extends Error {
   status: number;
   code: string;
+  fieldErrors?: Record<string, string>;
 
-  constructor(message: string, status = 500, code = 'API_ERROR') {
+  constructor(
+    message: string,
+    status = 500,
+    code = 'API_ERROR',
+    fieldErrors?: Record<string, string>,
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.fieldErrors = fieldErrors;
   }
 }
 
 export function isMockMode(): boolean {
   return env.useMockApi;
+}
+
+type MockHandlersModule = typeof import('./mocks/handlers');
+let mockHandlersPromise: Promise<MockHandlersModule['mockHandlers']> | null = null;
+
+export function getMockHandlers(): Promise<MockHandlersModule['mockHandlers']> {
+  if (!mockHandlersPromise) {
+    mockHandlersPromise = import('./mocks/handlers').then((m) => m.mockHandlers);
+  }
+  return mockHandlersPromise;
 }
 
 export interface ApiRequestOptions extends Omit<RequestInit, 'body'> {
@@ -69,11 +86,37 @@ export async function apiRequest<T>(
     : await response.text();
 
   if (!response.ok) {
+    const errObj =
+      typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : null;
+    const nested =
+      errObj && typeof errObj.error === 'object' && errObj.error !== null
+        ? (errObj.error as Record<string, unknown>)
+        : null;
+
+    let detailMessage: string | null = null;
+    if (errObj && 'detail' in errObj) {
+      if (typeof errObj.detail === 'string') {
+        detailMessage = errObj.detail;
+      } else if (Array.isArray(errObj.detail) && errObj.detail.length > 0) {
+        const first = errObj.detail[0] as Record<string, unknown>;
+        if (first && typeof first.msg === 'string') {
+          detailMessage = first.msg;
+        }
+      }
+    }
+
     const message =
-      typeof data === 'object' && data !== null && 'detail' in data
-        ? String((data as { detail: unknown }).detail)
-        : `Request failed with status ${response.status}`;
-    throw new ApiError(message, response.status);
+      (nested && typeof nested.message === 'string' ? nested.message : null) ||
+      detailMessage ||
+      `Request failed with status ${response.status}`;
+    const code =
+      (nested && typeof nested.code === 'string' ? nested.code : null) || 'API_ERROR';
+    const fieldErrors =
+      nested && typeof nested.fieldErrors === 'object' && nested.fieldErrors !== null
+        ? (nested.fieldErrors as Record<string, string>)
+        : undefined;
+
+    throw new ApiError(message, response.status, code, fieldErrors);
   }
 
   return data as T;

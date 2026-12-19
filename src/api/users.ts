@@ -1,29 +1,28 @@
-import { apiRequest, isMockMode } from './client';
-import { mockHandlers } from './mocks/handlers';
+import { apiRequest, getMockHandlers, isMockMode } from './client';
 import type { ThemePreference, UserProfile, UserSummary } from './types';
 
-export function getCurrentUser(): Promise<UserProfile | null> {
-  if (isMockMode()) return mockHandlers.getCurrentUser();
+export async function getCurrentUser(): Promise<UserProfile | null> {
+  if (isMockMode()) return (await getMockHandlers()).getCurrentUser();
   return apiRequest<UserProfile | null>('/me');
 }
 
-export function updateCurrentUser(payload: {
+export async function updateCurrentUser(payload: {
   displayName?: string;
   bio?: string;
   avatarUrl?: string | null;
   themePreference?: ThemePreference;
   savedEventIds?: string[];
 }): Promise<UserProfile> {
-  if (isMockMode()) return mockHandlers.updateCurrentUser(payload);
+  if (isMockMode()) return (await getMockHandlers()).updateCurrentUser(payload);
   return apiRequest<UserProfile>('/me', { method: 'PATCH', body: payload });
 }
 
-export function deleteAccount(payload: { confirmText: 'DELETE' }): Promise<void> {
-  if (isMockMode()) return mockHandlers.deleteAccount(payload);
+export async function deleteAccount(payload: { confirmText: 'DELETE' }): Promise<void> {
+  if (isMockMode()) return (await getMockHandlers()).deleteAccount(payload);
   return apiRequest<void>('/me', { method: 'DELETE', body: payload });
 }
 
-export function getUserProfile(userId: string): Promise<UserSummary> {
-  if (isMockMode()) return mockHandlers.getUserProfile(userId);
+export async function getUserProfile(userId: string): Promise<UserSummary> {
+  if (isMockMode()) return (await getMockHandlers()).getUserProfile(userId);
   return apiRequest<UserSummary>(`/users/${encodeURIComponent(userId)}`);
 }

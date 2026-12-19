@@ -1,6 +1,0 @@
-{
-  "name": "Pano",
-  "description": "Calm, mobile-first local event discovery and hosting on a map in Lusaka, Zambia.",
-  "requestFramePermissions": ["geolocation"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

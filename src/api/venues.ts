@@ -1,9 +1,8 @@
-import { apiRequest, isMockMode } from './client';
-import { mockHandlers } from './mocks/handlers';
+import { apiRequest, getMockHandlers, isMockMode } from './client';
 import type { SearchVenuesParams, Venue } from './types';
 
-export function searchVenues(params: SearchVenuesParams = {}): Promise<Venue[]> {
-  if (isMockMode()) return mockHandlers.searchVenues(params);
+export async function searchVenues(params: SearchVenuesParams = {}): Promise<Venue[]> {
+  if (isMockMode()) return (await getMockHandlers()).searchVenues(params);
   return apiRequest<Venue[]>('/venues', {
     query: {
       q: params.q,

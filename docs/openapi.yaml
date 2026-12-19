@@ -1,0 +1,1716 @@
+openapi: 3.1.0
+info:
+  title: Local Events Map Platform API (Pano)
+  version: 0.1.0
+  description: >
+    REST API contract for a general, niche-configured local events map platform
+    launching in Lusaka, Zambia. Every operation includes an `x-milestone` tag
+    matching the SRS release plan (M0–M5).
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Local development FastAPI server
+  - url: https://api.example.com/api/v1
+    description: Production FastAPI server behind Caddy
+
+security: []
+
+tags:
+  - name: System
+  - name: Auth
+  - name: Users
+  - name: Media
+  - name: Events
+  - name: Venues
+  - name: Following
+  - name: Wishes
+  - name: Safety
+  - name: Admin
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      x-milestone: M0
+      summary: Health and PostGIS connectivity check
+      responses:
+        "200":
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, db, timestamp]
+                properties:
+                  status: { type: string, example: ok }
+                  db: { type: string, example: ok }
+                  timestamp: { type: string, format: date-time }
+
+  /config:
+    get:
+      tags: [System]
+      x-milestone: M1
+      summary: Get active niche configuration, tags, and map defaults
+      parameters:
+        - in: query
+          name: niche
+          schema: { type: string }
+      responses:
+        "200":
+          description: Active app configuration
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppConfig" }
+
+  /tags:
+    get:
+      tags: [System]
+      x-milestone: M1
+      summary: List tags grouped by niche
+      parameters:
+        - in: query
+          name: niche
+          schema: { type: string }
+        - in: query
+          name: includeInactive
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Tag list
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Tag" }
+
+  /tags/suggest:
+    post:
+      tags: [System]
+      x-milestone: M5
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Suggest a new tag for admin approval
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nicheId, name]
+              properties:
+                nicheId: { type: string, format: uuid }
+                name: { type: string, minLength: 2, maxLength: 40 }
+      responses:
+        "201":
+          description: Pending tag created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tag" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /areas:
+    get:
+      tags: [System]
+      x-milestone: M1
+      summary: Search seeded Lusaka areas and landmarks for manual map jumping
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+      responses:
+        "200":
+          description: Matching areas
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Area" }
+
+  /auth/otp/request:
+    post:
+      tags: [Auth]
+      x-milestone: M1
+      summary: Request a 6-digit email OTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200":
+          description: OTP sent
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sent, expiresInSeconds]
+                properties:
+                  sent: { type: boolean }
+                  expiresInSeconds: { type: integer, example: 600 }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /auth/otp/verify:
+    post:
+      tags: [Auth]
+      x-milestone: M1
+      summary: Verify email OTP and establish session cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code]
+              properties:
+                email: { type: string, format: email }
+                code: { type: string, pattern: "^[0-9]{6}$" }
+                displayName: { type: string, minLength: 2, maxLength: 60 }
+      responses:
+        "200":
+          description: Authenticated session
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, isNewUser]
+                properties:
+                  user: { $ref: "#/components/schemas/UserProfile" }
+                  isNewUser: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      x-milestone: M1
+      summary: Register with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, displayName]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8, maxLength: 128 }
+                displayName: { type: string, minLength: 2, maxLength: 60 }
+      responses:
+        "201":
+          description: Account created and signed in
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user]
+                properties:
+                  user: { $ref: "#/components/schemas/UserProfile" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      x-milestone: M1
+      summary: Sign in with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user]
+                properties:
+                  user: { $ref: "#/components/schemas/UserProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      x-milestone: M1
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Revoke session and clear cookie
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+
+  /me:
+    get:
+      tags: [Users]
+      x-milestone: M1
+      summary: Get current signed-in user (or null when anonymous)
+      responses:
+        "200":
+          description: Current user profile or null
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - { $ref: "#/components/schemas/UserProfile" }
+                  - { type: "null" }
+    patch:
+      tags: [Users]
+      x-milestone: M1
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Update current user profile, preferences, and saved event IDs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName: { type: string, minLength: 2, maxLength: 60 }
+                bio: { type: string, maxLength: 280, nullable: true }
+                avatarUrl: { type: string, nullable: true }
+                themePreference: { type: string, enum: [system, light, dark] }
+                savedEventIds:
+                  type: array
+                  items: { type: string }
+      responses:
+        "200":
+          description: Updated user profile
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserProfile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    delete:
+      tags: [Users]
+      x-milestone: M2
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Delete account and anonymize personal data
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirmText]
+              properties:
+                confirmText: { type: string, const: DELETE }
+      responses:
+        "200":
+          description: Account deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean }
+
+  /users/{userId}:
+    get:
+      tags: [Users]
+      x-milestone: M1
+      summary: Get public user or organizer profile
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Public profile
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicUserProfile" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /uploads/media:
+    post:
+      tags: [Media]
+      x-milestone: M1
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Upload image, strip EXIF/GPS, and encode WebP cover & thumb variants
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, purpose]
+              properties:
+                file: { type: string, format: binary }
+                purpose: { type: string, enum: [flyer, avatar] }
+      responses:
+        "201":
+          description: Media asset stored in local or R2 storage
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url, sizeBytes, width, height, mimeType]
+                properties:
+                  url: { type: string }
+                  sizeBytes: { type: integer }
+                  width: { type: integer }
+                  height: { type: integer }
+                  mimeType: { type: string, example: image/webp }
+        "413": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /events:
+    get:
+      tags: [Events]
+      x-milestone: M1
+      summary: Browse events spatially with filters and landmark/venue search
+      parameters:
+        - in: query
+          name: bbox
+          description: west,south,east,north
+          schema: { type: string }
+        - in: query
+          name: lat
+          schema: { type: number }
+        - in: query
+          name: lng
+          schema: { type: number }
+        - in: query
+          name: radiusKm
+          schema: { type: number, minimum: 1, maximum: 100 }
+        - in: query
+          name: niche
+          schema: { type: string }
+        - in: query
+          name: tagSlugs
+          description: Comma-separated tag slugs
+          schema: { type: string }
+        - in: query
+          name: datePreset
+          schema: { type: string, enum: [today, this_weekend, upcoming, custom] }
+        - in: query
+          name: startsAfter
+          schema: { type: string, format: date-time }
+        - in: query
+          name: endsBefore
+          schema: { type: string, format: date-time }
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: includePast
+          schema: { type: boolean, default: false }
+        - in: query
+          name: organizerId
+          schema: { type: string, format: uuid }
+        - in: query
+          name: cursor
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Events matching viewport and filters
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor, totalCount]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/EventCard" }
+                  nextCursor: { type: string, nullable: true }
+                  totalCount: { type: integer }
+    post:
+      tags: [Events]
+      x-milestone: M1
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Publish a new event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateEventRequest" }
+      responses:
+        "201":
+          description: Event created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /events/batch:
+    get:
+      tags: [Events]
+      x-milestone: M1
+      summary: Hydrate multiple event summaries by comma-separated IDs
+      parameters:
+        - in: query
+          name: ids
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Event summaries matching IDs
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/EventCard" }
+
+  /events/{eventId}:
+    get:
+      tags: [Events]
+      x-milestone: M1
+      summary: Get event detail (exact coords masked for unapproved private events)
+      parameters:
+        - in: path
+          name: eventId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Event detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [Events]
+      x-milestone: M1
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Update an owned event
+      parameters:
+        - in: path
+          name: eventId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateEventRequest" }
+      responses:
+        "200":
+          description: Updated event
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventDetail" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [Events]
+      x-milestone: M1
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Soft-delete an owned event
+      parameters:
+        - in: path
+          name: eventId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Event deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean }
+
+  /events/{eventId}/cancel:
+    post:
+      tags: [Events]
+      x-milestone: M1
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Cancel an owned event (keeps link alive with cancelled notice)
+      parameters:
+        - in: path
+          name: eventId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 240 }
+      responses:
+        "200":
+          description: Cancelled event
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventDetail" }
+
+  /events/{eventId}/rsvp:
+    post:
+      tags: [Events]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Set RSVP status or request private event access
+      parameters:
+        - in: path
+          name: eventId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [going, interested, request_access] }
+      responses:
+        "200":
+          description: RSVP updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, goingCount, interestedCount]
+                properties:
+                  status: { type: string }
+                  goingCount: { type: integer }
+                  interestedCount: { type: integer }
+    delete:
+      tags: [Events]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Remove RSVP
+      parameters:
+        - in: path
+          name: eventId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: RSVP removed
+
+  /events/{eventId}/rsvps:
+    get:
+      tags: [Events]
+      x-milestone: M5
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: List private event RSVP requests (owner/admin only)
+      parameters:
+        - in: path
+          name: eventId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: status
+          schema: { type: string }
+      responses:
+        "200":
+          description: RSVPs list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/EventRsvp" }
+
+  /events/{eventId}/rsvps/{userId}:
+    patch:
+      tags: [Events]
+      x-milestone: M5
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Approve or decline private event RSVP
+      parameters:
+        - in: path
+          name: eventId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [approved, declined] }
+      responses:
+        "200":
+          description: Updated RSVP
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventRsvp" }
+
+  /events/{eventId}/save:
+    put:
+      tags: [Events]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Save event to personal list
+      parameters:
+        - in: path
+          name: eventId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Saved }
+    delete:
+      tags: [Events]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Remove saved event
+      parameters:
+        - in: path
+          name: eventId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Unsaved }
+
+  /me/saved-events:
+    get:
+      tags: [Users]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: List signed-in user's saved events
+      responses:
+        "200":
+          description: Saved events
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/EventCard" }
+                  nextCursor: { type: string, nullable: true }
+
+  /venues:
+    get:
+      tags: [Venues]
+      x-milestone: M1
+      summary: Search seeded venues (M1) or proximity-ranked autocomplete (M3)
+      parameters:
+        - in: query
+          name: q
+          schema: { type: string }
+        - in: query
+          name: lat
+          schema: { type: number }
+        - in: query
+          name: lng
+          schema: { type: number }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 15 }
+      responses:
+        "200":
+          description: Matching venues
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Venue" }
+    post:
+      tags: [Venues]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Store a named pin as a reusable venue
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, location, landmarkHint]
+              properties:
+                name: { type: string }
+                location: { $ref: "#/components/schemas/LatLng" }
+                landmarkHint: { type: string }
+                areaId: { type: string, format: uuid, nullable: true }
+      responses:
+        "201":
+          description: Venue created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Venue" }
+
+  /follows:
+    put:
+      tags: [Following]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Follow an organizer or recurring event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetType, targetId]
+              properties:
+                targetType: { type: string, enum: [organizer, event] }
+                targetId: { type: string, format: uuid }
+      responses:
+        "200": { description: Followed }
+
+  /follows/{targetType}/{targetId}:
+    delete:
+      tags: [Following]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Unfollow an organizer or recurring event
+      parameters:
+        - in: path
+          name: targetType
+          required: true
+          schema: { type: string, enum: [organizer, event] }
+        - in: path
+          name: targetId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Unfollowed }
+
+  /me/notifications:
+    get:
+      tags: [Following]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Fetch user notifications
+      responses:
+        "200":
+          description: Notifications list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Notification" }
+                  unreadCount: { type: integer }
+                  nextCursor: { type: string, nullable: true }
+
+  /me/notifications/read:
+    post:
+      tags: [Following]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Mark notifications read
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ids:
+                  type: array
+                  items: { type: string, format: uuid }
+      responses:
+        "200": { description: Updated unreadCount }
+
+  /me/push-subscriptions:
+    post:
+      tags: [Following]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Save Web Push subscription
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoint, p256dh, authSecret]
+              properties:
+                endpoint: { type: string, format: uri }
+                p256dh: { type: string }
+                authSecret: { type: string }
+      responses:
+        "201": { description: Subscribed }
+
+  /wishes:
+    get:
+      tags: [Wishes]
+      x-milestone: M4
+      summary: Browse active wishes ranked by supporters
+      parameters:
+        - in: query
+          name: bbox
+          schema: { type: string }
+        - in: query
+          name: niche
+          schema: { type: string }
+        - in: query
+          name: tagSlugs
+          schema: { type: string }
+        - in: query
+          name: sort
+          schema: { type: string, enum: [supporters_desc, newest], default: supporters_desc }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200":
+          description: Wishes list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Wish" }
+                  nextCursor: { type: string, nullable: true }
+    post:
+      tags: [Wishes]
+      x-milestone: M4
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Create a wish (snapped to ~110 m grid, rate-limited)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateWishRequest" }
+      responses:
+        "201":
+          description: Wish created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Wish" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /wishes/{wishId}:
+    get:
+      tags: [Wishes]
+      x-milestone: M4
+      summary: Get single wish detail
+      parameters:
+        - in: path
+          name: wishId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Wish detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Wish" }
+
+  /wishes/{wishId}/support:
+    put:
+      tags: [Wishes]
+      x-milestone: M4
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Back a wish and extend rolling expiry
+      parameters:
+        - in: path
+          name: wishId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Wish backed }
+    delete:
+      tags: [Wishes]
+      x-milestone: M4
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Remove backing from a wish
+      parameters:
+        - in: path
+          name: wishId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Wish unbacked }
+
+  /wishes/{wishId}/fulfil:
+    post:
+      tags: [Wishes]
+      x-milestone: M4
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Atomically convert a wish into an event and notify supporters
+      parameters:
+        - in: path
+          name: wishId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateEventRequest" }
+      responses:
+        "201":
+          description: Wish fulfilled and event published
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event, wish]
+                properties:
+                  event: { $ref: "#/components/schemas/EventDetail" }
+                  wish: { $ref: "#/components/schemas/Wish" }
+
+  /reports:
+    post:
+      tags: [Safety]
+      x-milestone: M2
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Report an event, wish, or user profile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportRequest" }
+      responses:
+        "201":
+          description: Report submitted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reportId, status]
+                properties:
+                  reportId: { type: string, format: uuid }
+                  status: { type: string, enum: [open] }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /blocks/{userId}:
+    put:
+      tags: [Safety]
+      x-milestone: M2
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Block another user mutually
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: User blocked }
+    delete:
+      tags: [Safety]
+      x-milestone: M2
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Unblock a user
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: User unblocked }
+
+  /me/blocks:
+    get:
+      tags: [Safety]
+      x-milestone: M2
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: List blocked users
+      responses:
+        "200":
+          description: Blocked users
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/UserSummary" }
+
+  /admin/niches:
+    post:
+      tags: [Admin]
+      x-milestone: M1
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Create a niche configuration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NicheUpsertRequest" }
+      responses:
+        "201":
+          description: Niche created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Niche" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /admin/niches/{nicheId}:
+    patch:
+      tags: [Admin]
+      x-milestone: M1
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Update or toggle a niche configuration
+      parameters:
+        - in: path
+          name: nicheId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NicheUpsertRequest" }
+      responses:
+        "200":
+          description: Niche updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Niche" }
+
+  /admin/tags:
+    post:
+      tags: [Admin]
+      x-milestone: M1
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Create a tag under a niche
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nicheId, name, slug]
+              properties:
+                nicheId: { type: string, format: uuid }
+                name: { type: string }
+                slug: { type: string }
+                displayOrder: { type: integer, default: 100 }
+                isActive: { type: boolean, default: true }
+      responses:
+        "201":
+          description: Tag created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tag" }
+
+  /admin/tags/{tagId}:
+    patch:
+      tags: [Admin]
+      x-milestone: M1
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Edit, approve, or retire a tag
+      parameters:
+        - in: path
+          name: tagId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                displayOrder: { type: integer }
+                isActive: { type: boolean }
+                approvalStatus: { type: string, enum: [approved, pending, rejected] }
+      responses:
+        "200":
+          description: Tag updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Tag" }
+
+  /admin/reports:
+    get:
+      tags: [Admin]
+      x-milestone: M2
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: List moderation reports queue
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string, enum: [open, all], default: open }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200":
+          description: Reports queue
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AdminReportItem" }
+
+  /admin/reports/{reportId}/resolve:
+    post:
+      tags: [Admin]
+      x-milestone: M2
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Resolve a report (dismiss, remove, restore, or suspend user)
+      parameters:
+        - in: path
+          name: reportId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [dismiss, remove, restore, suspend] }
+                note: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: Resolved report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminReportItem" }
+
+  /admin/users/{userId}/status:
+    post:
+      tags: [Admin]
+      x-milestone: M2
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Suspend/reinstate account or toggle verified organizer badge
+      parameters:
+        - in: path
+          name: userId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [active, suspended] }
+                isVerifiedOrganizer: { type: boolean }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserProfile" }
+
+  /admin/events:
+    post:
+      tags: [Admin]
+      x-milestone: M2
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Create an admin-seeded event with source attribution
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/CreateEventRequest"
+                - type: object
+                  required: [seededSourceNote]
+                  properties:
+                    seededSourceNote: { type: string, maxLength: 160 }
+      responses:
+        "201":
+          description: Seeded event created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventDetail" }
+
+  /admin/venues/{venueId}:
+    patch:
+      tags: [Admin]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Correct venue coordinates or details
+      parameters:
+        - in: path
+          name: venueId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                location: { $ref: "#/components/schemas/LatLng" }
+                landmarkHint: { type: string }
+                status: { type: string, enum: [active, hidden] }
+      responses:
+        "200":
+          description: Updated venue
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Venue" }
+
+  /admin/venues/merge:
+    post:
+      tags: [Admin]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Merge duplicate venue into canonical venue
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sourceVenueId, targetVenueId]
+              properties:
+                sourceVenueId: { type: string, format: uuid }
+                targetVenueId: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Merge completed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mergedIntoVenueId: { type: string, format: uuid }
+                  movedEventsCount: { type: integer }
+
+  /admin/analytics:
+    get:
+      tags: [Admin]
+      x-milestone: M3
+      security: [{ cookieAuth: [] }, { bearerAuth: [] }]
+      summary: Basic usage analytics and zero-result searches
+      parameters:
+        - in: query
+          name: days
+          schema: { type: integer, default: 30 }
+      responses:
+        "200":
+          description: Analytics summary
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  eventsCreated: { type: integer }
+                  activeUsers: { type: integer }
+                  zeroResultSearches:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        query: { type: string }
+                        count: { type: integer }
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: pano_session
+    bearerAuth:
+      type: http
+      scheme: bearer
+
+  responses:
+    BadRequest:
+      description: Validation or malformed request error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Forbidden:
+      description: Caller lacks permission
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    Conflict:
+      description: Duplicate or conflicting state
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+    RateLimited:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ApiError" }
+
+  schemas:
+    LatLng:
+      type: object
+      required: [lat, lng]
+      properties:
+        lat: { type: number, minimum: -90, maximum: 90, example: -15.3955 }
+        lng: { type: number, minimum: -180, maximum: 180, example: 28.3212 }
+
+    ApiError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: VALIDATION_ERROR }
+            message: { type: string }
+            fieldErrors:
+              type: object
+              additionalProperties: { type: string }
+
+    AppConfig:
+      type: object
+      required: [activeNiche, enabledNiches, tags]
+      properties:
+        activeNiche: { $ref: "#/components/schemas/Niche" }
+        enabledNiches:
+          type: array
+          items: { $ref: "#/components/schemas/Niche" }
+        tags:
+          type: array
+          items: { $ref: "#/components/schemas/Tag" }
+
+    Niche:
+      type: object
+      required:
+        - id
+        - slug
+        - name
+        - cityName
+        - defaultTimezone
+        - heroCopy
+        - emptyStateCopy
+        - defaultCenter
+        - defaultZoom
+        - defaultFilterConfig
+        - wishesEnabled
+        - isDefault
+        - isEnabled
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string, example: lusaka-makers-tech }
+        name: { type: string, example: "Tech, Creative & Builders" }
+        cityName: { type: string, example: Lusaka }
+        defaultTimezone: { type: string, example: Africa/Lusaka }
+        heroCopy: { type: string }
+        emptyStateCopy: { type: string }
+        defaultCenter: { $ref: "#/components/schemas/LatLng" }
+        defaultZoom: { type: number, example: 12.2 }
+        defaultFilterConfig:
+          type: object
+          properties:
+            datePreset: { type: string, enum: [today, this_weekend, upcoming, custom] }
+            radiusKm: { type: number }
+            defaultTagSlugs:
+              type: array
+              items: { type: string }
+        wishesEnabled: { type: boolean }
+        isDefault: { type: boolean }
+        isEnabled: { type: boolean }
+
+    NicheUpsertRequest:
+      type: object
+      properties:
+        slug: { type: string }
+        name: { type: string }
+        cityName: { type: string }
+        heroCopy: { type: string }
+        emptyStateCopy: { type: string }
+        defaultCenter: { $ref: "#/components/schemas/LatLng" }
+        defaultZoom: { type: number }
+        wishesEnabled: { type: boolean }
+        isDefault: { type: boolean }
+        isEnabled: { type: boolean }
+
+    Tag:
+      type: object
+      required: [id, nicheId, name, slug, displayOrder, isActive, approvalStatus]
+      properties:
+        id: { type: string, format: uuid }
+        nicheId: { type: string, format: uuid }
+        name: { type: string, example: Tech Meetup }
+        slug: { type: string, example: tech-meetup }
+        displayOrder: { type: integer }
+        isActive: { type: boolean }
+        approvalStatus: { type: string, enum: [approved, pending, rejected] }
+
+    Area:
+      type: object
+      required: [id, name, slug, center, defaultZoom]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: Kabulonga }
+        slug: { type: string, example: kabulonga }
+        aliases:
+          type: array
+          items: { type: string }
+        center: { $ref: "#/components/schemas/LatLng" }
+        defaultZoom: { type: number, example: 14.0 }
+
+    NotificationPrefs:
+      type: object
+      properties:
+        emailNewEvents: { type: boolean }
+        emailWishFulfilled: { type: boolean }
+        pushEnabled: { type: boolean }
+
+    UserSummary:
+      type: object
+      required: [id, displayName, isVerifiedOrganizer]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+        avatarUrl: { type: string, nullable: true }
+        isVerifiedOrganizer: { type: boolean }
+
+    PublicUserProfile:
+      allOf:
+        - $ref: "#/components/schemas/UserSummary"
+        - type: object
+          properties:
+            bio: { type: string, nullable: true }
+            eventCount: { type: integer }
+            followerCount: { type: integer }
+            viewerIsFollowing: { type: boolean }
+            createdAt: { type: string, format: date-time }
+
+    UserProfile:
+      allOf:
+        - $ref: "#/components/schemas/PublicUserProfile"
+        - type: object
+          required: [role, status, themePreference]
+          properties:
+            email: { type: string, format: email, nullable: true }
+            phoneE164: { type: string, nullable: true }
+            role: { type: string, enum: [user, admin] }
+            status: { type: string, enum: [active, suspended, deleted] }
+            themePreference: { type: string, enum: [system, light, dark] }
+            notificationPrefs: { $ref: "#/components/schemas/NotificationPrefs" }
+
+    MediaAsset:
+      type: object
+      required: [mediaId, coverUrl, thumbUrl, width, height]
+      properties:
+        mediaId: { type: string, format: uuid }
+        coverUrl: { type: string, format: uri }
+        thumbUrl: { type: string, format: uri }
+        width: { type: integer }
+        height: { type: integer }
+
+    Venue:
+      type: object
+      required: [id, name, location, landmarkHint, usageCount, isSeeded]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: BongoHive Consult }
+        areaName: { type: string, nullable: true }
+        location: { $ref: "#/components/schemas/LatLng" }
+        landmarkHint: { type: string }
+        usageCount: { type: integer }
+        isSeeded: { type: boolean }
+
+    EventCard:
+      type: object
+      required:
+        - id
+        - title
+        - startsAt
+        - endsAt
+        - location
+        - isLocationApproximate
+        - tags
+        - organizer
+        - visibility
+        - status
+        - source
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        location: { $ref: "#/components/schemas/LatLng" }
+        isLocationApproximate: { type: boolean }
+        areaName: { type: string, nullable: true }
+        venueName: { type: string, nullable: true }
+        landmarkHint: { type: string, nullable: true }
+        thumbUrl: { type: string, nullable: true }
+        tags:
+          type: array
+          items: { $ref: "#/components/schemas/Tag" }
+        organizer: { $ref: "#/components/schemas/UserSummary" }
+        visibility: { type: string, enum: [public, private] }
+        status: { type: string, enum: [active, cancelled, flagged_hidden, removed] }
+        source: { type: string, enum: [user, admin_seeded] }
+        distanceKm: { type: number, nullable: true }
+        goingCount: { type: integer }
+        interestedCount: { type: integer }
+
+    EventDetail:
+      allOf:
+        - $ref: "#/components/schemas/EventCard"
+        - type: object
+          required: [description, coverUrl, venue, canEdit]
+          properties:
+            description: { type: string }
+            coverUrl: { type: string, nullable: true }
+            venue: { $ref: "#/components/schemas/Venue", nullable: true }
+            seededSourceNote: { type: string, nullable: true }
+            viewerRsvpStatus: { type: string, nullable: true }
+            viewerHasSaved: { type: boolean }
+            canEdit: { type: boolean }
+            createdAt: { type: string, format: date-time }
+
+    CreateEventRequest:
+      type: object
+      required: [title, description, startsAt, endsAt, location, landmarkHint, tagSlugs]
+      properties:
+        nicheSlug: { type: string }
+        title: { type: string, minLength: 3, maxLength: 100 }
+        description: { type: string, minLength: 10, maxLength: 3000 }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        location: { $ref: "#/components/schemas/LatLng" }
+        venueId: { type: string, format: uuid, nullable: true }
+        customVenueName: { type: string, maxLength: 100, nullable: true }
+        areaId: { type: string, format: uuid, nullable: true }
+        landmarkHint: { type: string, minLength: 3, maxLength: 240 }
+        tagSlugs:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items: { type: string }
+        coverMediaId: { type: string, format: uuid, nullable: true }
+        visibility: { type: string, enum: [public, private], default: public }
+
+    UpdateEventRequest:
+      type: object
+      properties:
+        title: { type: string, minLength: 3, maxLength: 100 }
+        description: { type: string, minLength: 10, maxLength: 3000 }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        location: { $ref: "#/components/schemas/LatLng" }
+        venueId: { type: string, format: uuid, nullable: true }
+        customVenueName: { type: string, maxLength: 100, nullable: true }
+        areaId: { type: string, format: uuid, nullable: true }
+        landmarkHint: { type: string, minLength: 3, maxLength: 240 }
+        tagSlugs:
+          type: array
+          minItems: 1
+          maxItems: 5
+          items: { type: string }
+        coverMediaId: { type: string, format: uuid, nullable: true }
+        visibility: { type: string, enum: [public, private] }
+
+    EventRsvp:
+      type: object
+      required: [eventId, user, status, createdAt]
+      properties:
+        eventId: { type: string, format: uuid }
+        user: { $ref: "#/components/schemas/UserSummary" }
+        status: { type: string, enum: [going, interested, pending_approval, approved, declined] }
+        createdAt: { type: string, format: date-time }
+
+    Wish:
+      type: object
+      required:
+        - id
+        - description
+        - approxLocation
+        - radiusMeters
+        - supporterCount
+        - status
+        - expiresAt
+        - tags
+        - creator
+      properties:
+        id: { type: string, format: uuid }
+        description: { type: string }
+        approxLocation: { $ref: "#/components/schemas/LatLng" }
+        radiusMeters: { type: integer, minimum: 300, maximum: 5000 }
+        areaName: { type: string, nullable: true }
+        supporterCount: { type: integer }
+        viewerHasBacked: { type: boolean }
+        status: { type: string, enum: [open, fulfilled, expired, flagged_hidden, removed] }
+        expiresAt: { type: string, format: date-time }
+        fulfilledByEventId: { type: string, format: uuid, nullable: true }
+        tags:
+          type: array
+          items: { $ref: "#/components/schemas/Tag" }
+        creator: { $ref: "#/components/schemas/UserSummary" }
+        createdAt: { type: string, format: date-time }
+
+    CreateWishRequest:
+      type: object
+      required: [description, approxLocation, tagSlugs]
+      properties:
+        description: { type: string, minLength: 8, maxLength: 280 }
+        approxLocation: { $ref: "#/components/schemas/LatLng" }
+        radiusMeters: { type: integer, minimum: 300, maximum: 5000, default: 1000 }
+        tagSlugs:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items: { type: string }
+
+    ReportRequest:
+      type: object
+      required: [targetType, targetId, reason]
+      properties:
+        targetType: { type: string, enum: [event, wish, user] }
+        targetId: { type: string, format: uuid }
+        reason:
+          type: string
+          enum: [fake_or_scam, unsafe_location, spam, harassment, inappropriate, wrong_info, other]
+        details: { type: string, maxLength: 500 }
+
+    AdminReportItem:
+      type: object
+      required: [id, targetType, targetId, reason, status, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        targetType: { type: string, enum: [event, wish, user] }
+        targetId: { type: string, format: uuid }
+        targetSummary: { type: string }
+        reporter: { $ref: "#/components/schemas/UserSummary" }
+        reason: { type: string }
+        details: { type: string, nullable: true }
+        status: { type: string, enum: [open, resolved_removed, resolved_dismissed] }
+        resolutionNote: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        resolvedAt: { type: string, nullable: true }
+
+    Notification:
+      type: object
+      required: [id, type, payload, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        type:
+          type: string
+          enum: [new_event_followed, wish_fulfilled, event_cancelled, moderation_notice]
+        payload: { type: object, additionalProperties: true }
+        readAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }

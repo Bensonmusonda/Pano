@@ -1,0 +1,271 @@
+{
+  "meta": {
+    "name": "Pano Design Tokens",
+    "version": "1.2.0",
+    "theme": "Pure White, Neutral Charcoal & Vibrant Yellow (+ 3x10 Customizable Spectrum)",
+    "defaultAccent": "vibrant-yellow",
+    "wcagTarget": "AA (4.5:1 normal text, 3:1 large/UI)"
+  },
+  "color": {
+    "light": {
+      "bg": {
+        "canvas": { "value": "#FFFFFF", "name": "Pure White" },
+        "surface": { "value": "#FFFFFF", "name": "Pure White" },
+        "elevated": { "value": "#FFFFFF", "name": "Pure White" },
+        "subtle": { "value": "#F4F4F5", "name": "Soft Gray" },
+        "muted": { "value": "#E9E9EC", "name": "Hover Gray" },
+        "scrim": { "value": "rgba(23, 23, 23, 0.36)", "name": "Soft Charcoal Scrim" }
+      },
+      "text": {
+        "primary": { "value": "#171717", "name": "Near Black", "contrastOnCanvas": 17.93, "contrastOnSurface": 17.93 },
+        "secondary": { "value": "#52525B", "name": "Neutral Slate", "contrastOnCanvas": 7.73, "contrastOnSurface": 7.73 },
+        "muted": { "value": "#71717A", "name": "Muted Gray", "contrastOnCanvas": 4.83, "contrastOnSurface": 4.83 },
+        "inverse": { "value": "#FFFFFF", "name": "White" }
+      },
+      "border": {
+        "input": { "value": "#D4D4D8", "name": "Input Hairline" },
+        "divider": { "value": "#EBEBEB", "name": "List Divider" },
+        "focus": { "value": "#856200", "name": "Deep Marigold Focus" }
+      },
+      "primary": {
+        "base": { "value": "#FACC15", "name": "Vibrant Yellow" },
+        "hover": { "value": "#EAB308", "name": "Warm Marigold" },
+        "onPrimary": { "value": "#171717", "name": "Near Black", "contrastOnBase": 11.45 },
+        "subtle": { "value": "#FEFCE8", "name": "Soft Sun Wash" },
+        "text": { "value": "#856200", "name": "Deep Ochre Ink", "contrastOnSubtle": 5.38, "contrastOnCanvas": 5.62 }
+      },
+      "accent": {
+        "base": { "value": "#A16207", "name": "Active Amber Pin" },
+        "hover": { "value": "#854D0E", "name": "Deep Amber" },
+        "onAccent": { "value": "#FFFFFF", "name": "White", "contrastOnBase": 4.91 },
+        "subtle": { "value": "#FEFCE8", "name": "Soft Sun Wash" },
+        "text": { "value": "#854D0E", "name": "Deep Amber Ink", "contrastOnSubtle": 6.22 }
+      },
+      "semantic": {
+        "success": { "bg": "#E7F5EC", "text": "#1E6139", "name": "Botanical Mint", "contrast": 7.12 },
+        "warning": { "bg": "#FEF4E2", "text": "#7C4D0E", "name": "Ochre Honey", "contrast": 6.64 },
+        "error": { "bg": "#FDECEC", "text": "#991B1B", "name": "Muted Crimson", "contrast": 7.21 },
+        "info": { "bg": "#EBF2FA", "text": "#274C77", "name": "Dusty Slate Blue", "contrast": 7.45 }
+      },
+      "posterTones": {
+        "eucalyptus": "#EDF3F1",
+        "chalk": "#F4F4F5",
+        "sand": "#F6F1EC",
+        "slate": "#EEF1F6",
+        "clay": "#FBECEC",
+        "text": "#171717",
+        "meta": "#52525B"
+      },
+      "map": {
+        "land": "#F4F4F5",
+        "roadMajor": "#FFFFFF",
+        "roadMinor": "#E4E4E7",
+        "park": "#EAECEF",
+        "water": "#DCE6EE",
+        "building": "#ECECEF",
+        "label": "#52525B",
+        "pinDefault": "#EAB308",
+        "pinActive": "#A16207",
+        "pinHalo": "#FFFFFF",
+        "pinRing": "#171717",
+        "wishFill": "rgba(250, 204, 21, 0.2)",
+        "wishStroke": "#CA8A04"
+      }
+    },
+    "dark": {
+      "bg": {
+        "canvas": { "value": "#141414", "name": "Neutral Charcoal L0" },
+        "surface": { "value": "#1C1C1C", "name": "Neutral Gray L1" },
+        "elevated": { "value": "#252525", "name": "Stepped Gray L2" },
+        "subtle": { "value": "#252525", "name": "Subtle Gray Fill" },
+        "muted": { "value": "#303030", "name": "Stepped Hover L3" },
+        "scrim": { "value": "rgba(10, 10, 10, 0.65)", "name": "Neutral Scrim" }
+      },
+      "text": {
+        "primary": { "value": "#EFEFEF", "name": "Off-White", "contrastOnCanvas": 16.02, "contrastOnSurface": 14.82, "contrastOnElevated": 13.33 },
+        "secondary": { "value": "#B5B5B5", "name": "Soft Gray", "contrastOnCanvas": 8.98, "contrastOnSurface": 8.31, "contrastOnElevated": 7.48 },
+        "muted": { "value": "#949494", "name": "Muted Gray", "contrastOnCanvas": 6.08, "contrastOnSurface": 5.62, "contrastOnElevated": 5.05 },
+        "inverse": { "value": "#141414", "name": "Neutral Charcoal" }
+      },
+      "border": {
+        "input": { "value": "#3D3D3D", "name": "Dark Input Hairline" },
+        "divider": { "value": "#2C2C2C", "name": "Dark List Divider" },
+        "focus": { "value": "#FEF08A", "name": "Soft Sun Focus" }
+      },
+      "primary": {
+        "base": { "value": "#FDE047", "name": "Sunlit Yellow" },
+        "hover": { "value": "#FEF08A", "name": "Pale Sun Yellow" },
+        "onPrimary": { "value": "#141414", "name": "Neutral Charcoal", "contrastOnBase": 13.92 },
+        "subtle": { "value": "#342E13", "name": "Warm Night Wash" },
+        "text": { "value": "#FEF08A", "name": "Soft Sun Ink", "contrastOnSubtle": 10.61, "contrastOnSurface": 14.12 }
+      },
+      "accent": {
+        "base": { "value": "#FEF9C3", "name": "Active Cream Pin" },
+        "hover": { "value": "#FEFCE8", "name": "Warm Cream" },
+        "onAccent": { "value": "#141414", "name": "Neutral Charcoal", "contrastOnBase": 16.84 },
+        "subtle": { "value": "#342E13", "name": "Warm Night Wash" },
+        "text": { "value": "#FEF9C3", "name": "Active Cream Ink" }
+      },
+      "semantic": {
+        "success": { "bg": "#1E2E24", "text": "#8FD1A9", "name": "Night Mint", "contrast": 7.62 },
+        "warning": { "bg": "#302819", "text": "#E6C486", "name": "Night Ochre", "contrast": 8.48 },
+        "error": { "bg": "#361F1F", "text": "#F0A3A3", "name": "Night Rose", "contrast": 7.73 },
+        "info": { "bg": "#1D2833", "text": "#9CC2DF", "name": "Night Slate Blue", "contrast": 7.81 }
+      },
+      "posterTones": {
+        "eucalyptus": "#222B28",
+        "chalk": "#262626",
+        "sand": "#2B2724",
+        "slate": "#23272E",
+        "clay": "#302222",
+        "text": "#EFEFEF",
+        "meta": "#B5B5B5"
+      },
+      "map": {
+        "land": "#191919",
+        "roadMajor": "#333333",
+        "roadMinor": "#242424",
+        "park": "#202020",
+        "water": "#1E2429",
+        "building": "#212121",
+        "label": "#949494",
+        "pinDefault": "#FDE047",
+        "pinActive": "#FEF9C3",
+        "pinHalo": "#1C1C1C",
+        "pinRing": "#EFEFEF",
+        "wishFill": "rgba(253, 224, 71, 0.18)",
+        "wishStroke": "#FDE047"
+      }
+    },
+    "appearanceSwatches": {
+      "pastel": {
+        "pastel-rose": { "name": "Rose", "light": "#C94A4A", "dark": "#E27A7A" },
+        "pastel-coral": { "name": "Terracotta", "light": "#C26142", "dark": "#E39074" },
+        "pastel-ochre": { "name": "Ochre", "light": "#A87222", "dark": "#DFB26B" },
+        "pastel-yellow": { "name": "Butter", "light": "#E5C14A", "dark": "#EAD17A" },
+        "pastel-olive": { "name": "Pistachio", "light": "#6B8B3D", "dark": "#A6C778" },
+        "pastel-sage": { "name": "Sage", "light": "#447A5E", "dark": "#83BD9E" },
+        "pastel-teal": { "name": "Eucalyptus", "light": "#36787D", "dark": "#7BBCC2" },
+        "pastel-sky": { "name": "Slate Blue", "light": "#4B6E9C", "dark": "#8FB0DA" },
+        "pastel-lavender": { "name": "Wisteria", "light": "#715C9C", "dark": "#B19CD9" },
+        "pastel-plum": { "name": "Dusty Plum", "light": "#995377", "dark": "#D492B4" }
+      },
+      "vibrant": {
+        "vibrant-crimson": { "name": "Crimson", "light": "#DC2626", "dark": "#F87171" },
+        "vibrant-orange": { "name": "Tangerine", "light": "#D94E0F", "dark": "#FB923C" },
+        "vibrant-gold": { "name": "Marigold", "light": "#B45309", "dark": "#FBBF24" },
+        "vibrant-yellow": { "name": "Yellow", "light": "#FACC15", "dark": "#FDE047" },
+        "vibrant-lime": { "name": "Lime", "light": "#4D9E15", "dark": "#84E143" },
+        "vibrant-emerald": { "name": "Emerald", "light": "#057A55", "dark": "#34D399" },
+        "vibrant-cyan": { "name": "Teal", "light": "#0E7490", "dark": "#22D3EE" },
+        "vibrant-cobalt": { "name": "Cobalt", "light": "#2563EB", "dark": "#60A5FA" },
+        "vibrant-violet": { "name": "Violet", "light": "#7C3AED", "dark": "#A78BFA" },
+        "vibrant-magenta": { "name": "Magenta", "light": "#C0267D", "dark": "#F472B6" }
+      },
+      "grayscale": {
+        "grayscale-ink": { "name": "Ink", "light": "#171717", "dark": "#F4F4F5" },
+        "grayscale-charcoal": { "name": "Charcoal", "light": "#333333", "dark": "#D4D4D4" },
+        "grayscale-graphite": { "name": "Graphite", "light": "#4B4B52", "dark": "#BDBDC4" },
+        "grayscale-pewter": { "name": "Pewter", "light": "#63636B", "dark": "#A3A3AD" },
+        "grayscale-slate": { "name": "Cool Slate", "light": "#3B4958", "dark": "#9EB0C4" },
+        "grayscale-steel": { "name": "Steel", "light": "#4D5960", "dark": "#A9B7BF" },
+        "grayscale-ash": { "name": "Sage Gray", "light": "#4C5750", "dark": "#A7B5AC" },
+        "grayscale-warm": { "name": "Warm Gray", "light": "#5C5A52", "dark": "#B8B5AA" },
+        "grayscale-stone": { "name": "Stone", "light": "#57534E", "dark": "#BDB7B0" },
+        "grayscale-espresso": { "name": "Espresso", "light": "#4E443E", "dark": "#C4B6AD" }
+      }
+    }
+  },
+  "customization": {
+    "fontScale": {
+      "compact": "14.5px",
+      "default": "16px",
+      "large": "18px",
+      "xlarge": "20px"
+    },
+    "cornerStyle": {
+      "sharp": { "sm": "4px", "md": "6px", "lg": "10px", "xl": "14px" },
+      "default": { "sm": "8px", "md": "12px", "lg": "16px", "xl": "24px" },
+      "soft": { "sm": "12px", "md": "16px", "lg": "22px", "xl": "28px" }
+    },
+    "listDensity": {
+      "comfortable": { "rowPy": "1rem", "thumbSize": "68px" },
+      "compact": { "rowPy": "0.6875rem", "thumbSize": "54px" }
+    },
+    "motion": {
+      "default": { "fast": "120ms", "base": "220ms", "slow": "340ms" },
+      "reduce": { "fast": "0.01ms", "base": "0.01ms", "slow": "0.01ms" }
+    }
+  },
+  "typography": {
+    "fontFamily": {
+      "display": "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+      "body": "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+    },
+    "scale": {
+      "display": { "mobileSize": "28px", "desktopSize": "34px", "weight": 600, "lineHeight": 1.18, "letterSpacing": "-0.02em", "font": "display" },
+      "h1": { "mobileSize": "24px", "desktopSize": "28px", "weight": 600, "lineHeight": 1.24, "letterSpacing": "-0.018em", "font": "display" },
+      "h2": { "mobileSize": "20px", "desktopSize": "22px", "weight": 500, "lineHeight": 1.28, "letterSpacing": "-0.015em", "font": "display" },
+      "h3": { "mobileSize": "17px", "desktopSize": "18px", "weight": 600, "lineHeight": 1.34, "letterSpacing": "-0.01em", "font": "body" },
+      "body": { "mobileSize": "15px", "desktopSize": "16px", "weight": 400, "lineHeight": 1.5, "letterSpacing": "0em", "font": "body" },
+      "bodySm": { "mobileSize": "14px", "desktopSize": "14px", "weight": 400, "lineHeight": 1.45, "letterSpacing": "0em", "font": "body" },
+      "label": { "mobileSize": "13px", "desktopSize": "13px", "weight": 500, "lineHeight": 1.25, "letterSpacing": "0.01em", "font": "body" },
+      "caption": { "mobileSize": "12px", "desktopSize": "12px", "weight": 400, "lineHeight": 1.35, "letterSpacing": "0.01em", "font": "body" }
+    }
+  },
+  "spacing": {
+    "1": "4px",
+    "2": "8px",
+    "3": "12px",
+    "4": "16px",
+    "5": "20px",
+    "6": "24px",
+    "8": "32px",
+    "10": "40px",
+    "12": "48px",
+    "16": "64px"
+  },
+  "radius": {
+    "sm": "8px",
+    "md": "12px",
+    "lg": "16px",
+    "xl": "24px",
+    "pill": "9999px"
+  },
+  "elevation": {
+    "light": {
+      "none": "none",
+      "sm": "0 1px 2px rgba(23, 23, 23, 0.05), 0 1px 3px rgba(23, 23, 23, 0.04)",
+      "md": "0 4px 12px rgba(23, 23, 23, 0.08), 0 1px 3px rgba(23, 23, 23, 0.04)",
+      "lg": "0 10px 28px rgba(23, 23, 23, 0.12), 0 2px 6px rgba(23, 23, 23, 0.05)",
+      "sheet": "0 -6px 24px rgba(23, 23, 23, 0.08)",
+      "pin": "0 2px 8px rgba(23, 23, 23, 0.18)"
+    },
+    "dark": {
+      "none": "none",
+      "sm": "none",
+      "md": "0 4px 16px rgba(0, 0, 0, 0.28)",
+      "lg": "0 12px 32px rgba(0, 0, 0, 0.38)",
+      "sheet": "0 -6px 24px rgba(0, 0, 0, 0.32)",
+      "pin": "0 2px 10px rgba(0, 0, 0, 0.4)"
+    }
+  },
+  "motion": {
+    "duration": {
+      "fast": "120ms",
+      "base": "220ms",
+      "slow": "340ms"
+    },
+    "easing": {
+      "standard": "cubic-bezier(0.2, 0, 0, 1)",
+      "decelerate": "cubic-bezier(0, 0, 0.2, 1)",
+      "spring": "cubic-bezier(0.22, 1, 0.36, 1)"
+    }
+  },
+  "icon": {
+    "library": "@iconify/react + @iconify-json/basil (Basil Icons)",
+    "strokeStyle": "outline (solid for active nav state)",
+    "sizes": ["15px", "16px", "20px", "24px"],
+    "navbar": "4-item bottom/top nav (Explore, Saved, Create, Profile)"
+  }
+}

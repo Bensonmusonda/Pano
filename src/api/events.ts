@@ -1,5 +1,4 @@
-import { apiRequest, isMockMode } from './client';
-import { mockHandlers } from './mocks/handlers';
+import { apiRequest, getMockHandlers, isMockMode } from './client';
 import type {
   CreateEventPayload,
   EventDetail,
@@ -9,8 +8,8 @@ import type {
   UpdateEventPayload,
 } from './types';
 
-export function listEvents(params: ListEventsParams = {}): Promise<PaginatedEvents> {
-  if (isMockMode()) return mockHandlers.listEvents(params);
+export async function listEvents(params: ListEventsParams = {}): Promise<PaginatedEvents> {
+  if (isMockMode()) return (await getMockHandlers()).listEvents(params);
   const bboxParam = params.bbox
     ? `${params.bbox.west},${params.bbox.south},${params.bbox.east},${params.bbox.north}`
     : undefined;
@@ -34,48 +33,48 @@ export function listEvents(params: ListEventsParams = {}): Promise<PaginatedEven
   });
 }
 
-export function getEventsByIds(eventIds: string[]): Promise<EventSummary[]> {
-  if (isMockMode()) return mockHandlers.getEventsByIds(eventIds);
-  if (eventIds.length === 0) return Promise.resolve([]);
+export async function getEventsByIds(eventIds: string[]): Promise<EventSummary[]> {
+  if (isMockMode()) return (await getMockHandlers()).getEventsByIds(eventIds);
+  if (eventIds.length === 0) return [];
   return apiRequest<EventSummary[]>('/events/batch', {
     query: { ids: eventIds },
   });
 }
 
-export function getEvent(eventId: string): Promise<EventDetail> {
-  if (isMockMode()) return mockHandlers.getEvent(eventId);
+export async function getEvent(eventId: string): Promise<EventDetail> {
+  if (isMockMode()) return (await getMockHandlers()).getEvent(eventId);
   return apiRequest<EventDetail>(`/events/${encodeURIComponent(eventId)}`);
 }
 
-export function createEvent(payload: CreateEventPayload): Promise<EventDetail> {
-  if (isMockMode()) return mockHandlers.createEvent(payload);
+export async function createEvent(payload: CreateEventPayload): Promise<EventDetail> {
+  if (isMockMode()) return (await getMockHandlers()).createEvent(payload);
   return apiRequest<EventDetail>('/events', { method: 'POST', body: payload });
 }
 
-export function updateEvent(
+export async function updateEvent(
   eventId: string,
   payload: UpdateEventPayload,
 ): Promise<EventDetail> {
-  if (isMockMode()) return mockHandlers.updateEvent(eventId, payload);
+  if (isMockMode()) return (await getMockHandlers()).updateEvent(eventId, payload);
   return apiRequest<EventDetail>(`/events/${encodeURIComponent(eventId)}`, {
     method: 'PATCH',
     body: payload,
   });
 }
 
-export function cancelEvent(
+export async function cancelEvent(
   eventId: string,
   payload: { reason?: string } = {},
 ): Promise<EventDetail> {
-  if (isMockMode()) return mockHandlers.cancelEvent(eventId, payload);
+  if (isMockMode()) return (await getMockHandlers()).cancelEvent(eventId, payload);
   return apiRequest<EventDetail>(`/events/${encodeURIComponent(eventId)}/cancel`, {
     method: 'POST',
     body: payload,
   });
 }
 
-export function deleteEvent(eventId: string): Promise<void> {
-  if (isMockMode()) return mockHandlers.deleteEvent(eventId);
+export async function deleteEvent(eventId: string): Promise<void> {
+  if (isMockMode()) return (await getMockHandlers()).deleteEvent(eventId);
   return apiRequest<void>(`/events/${encodeURIComponent(eventId)}`, {
     method: 'DELETE',
   });

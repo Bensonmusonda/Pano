@@ -1,28 +1,27 @@
-import { apiRequest, isMockMode } from './client';
-import { mockHandlers } from './mocks/handlers';
+import { apiRequest, getMockHandlers, isMockMode } from './client';
 import type { ReportTargetType, SafetyReport, UserSummary } from './types';
 
-export function submitReport(payload: {
+export async function submitReport(payload: {
   targetType: ReportTargetType;
   targetId: string;
   reason: string;
   details?: string;
 }): Promise<SafetyReport> {
-  if (isMockMode()) return mockHandlers.submitReport(payload);
+  if (isMockMode()) return (await getMockHandlers()).submitReport(payload);
   return apiRequest<SafetyReport>('/reports', { method: 'POST', body: payload });
 }
 
-export function blockUser(userId: string): Promise<void> {
-  if (isMockMode()) return mockHandlers.blockUser(userId);
+export async function blockUser(userId: string): Promise<void> {
+  if (isMockMode()) return (await getMockHandlers()).blockUser(userId);
   return apiRequest<void>(`/blocks/${encodeURIComponent(userId)}`, { method: 'PUT' });
 }
 
-export function unblockUser(userId: string): Promise<void> {
-  if (isMockMode()) return mockHandlers.unblockUser(userId);
+export async function unblockUser(userId: string): Promise<void> {
+  if (isMockMode()) return (await getMockHandlers()).unblockUser(userId);
   return apiRequest<void>(`/blocks/${encodeURIComponent(userId)}`, { method: 'DELETE' });
 }
 
-export function listBlockedUsers(): Promise<UserSummary[]> {
-  if (isMockMode()) return mockHandlers.listBlockedUsers();
+export async function listBlockedUsers(): Promise<UserSummary[]> {
+  if (isMockMode()) return (await getMockHandlers()).listBlockedUsers();
   return apiRequest<UserSummary[]>('/me/blocks');
 }

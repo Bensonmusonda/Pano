@@ -1,0 +1,39 @@
+[project]
+name = "pano-backend"
+version = "0.1.0"
+description = "FastAPI + PostGIS backend for Pano (Local Events Map Platform — Lusaka, Zambia)"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.14.0",
+    "argon2-cffi>=23.1.0",
+    "asyncpg>=0.30.0",
+    "boto3>=1.35.0",
+    "fastapi>=0.115.0",
+    "geoalchemy2>=0.15.2",
+    "httpx>=0.28.0",
+    "pillow>=11.0.0",
+    "pydantic[email]>=2.10.0",
+    "pydantic-settings>=2.6.0",
+    "python-multipart>=0.0.18",
+    "shapely>=2.0.6",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "tzdata>=2024.2",
+    "uvicorn[standard]>=0.32.0",
+]
+
+[dependency-groups]
+dev = [
+    "asgi-lifespan>=2.1.0",
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+]
+
+[tool.uv]
+managed = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+pythonpath = ["."]

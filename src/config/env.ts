@@ -3,6 +3,7 @@ export interface AppEnv {
   useMockApi: boolean;
   apiBaseUrl: string;
   pmtilesUrl: string;
+  pmtilesGlyphsUrl: string;
   defaultNicheSlug: string;
   mapDefaultCenter: { lat: number; lng: number };
   mapDefaultZoom: number;
@@ -27,6 +28,9 @@ export const env: AppEnv = {
     (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
     'http://localhost:8000/api/v1',
   pmtilesUrl: (import.meta.env.VITE_PMTILES_URL as string | undefined)?.trim() || '',
+  pmtilesGlyphsUrl:
+    (import.meta.env.VITE_PMTILES_GLYPHS_URL as string | undefined)?.trim() ||
+    'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf',
   defaultNicheSlug:
     (import.meta.env.VITE_DEFAULT_NICHE_SLUG as string | undefined)?.trim() ||
     'lusaka-makers-tech',
