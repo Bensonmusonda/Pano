@@ -30,42 +30,59 @@ class LocalStorageBackend:
         return f"{self.public_base_url}/media/{clean_key}"
 
 
-class R2StorageBackend:
+class S3StorageBackend:
+    """S3-compatible object storage (Backblaze B2, Cloudflare R2, AWS S3, MinIO)."""
+
     def __init__(
         self,
-        account_id: str,
+        endpoint_url: str,
+        region_name: str,
         access_key_id: str,
         secret_access_key: str,
         bucket_name: str,
         public_base_url: str,
+        key_prefix: str = "",
+        client: object | None = None,
     ) -> None:
         self.bucket_name = bucket_name
         self.public_base_url = public_base_url.rstrip("/")
-        endpoint_url = f"https://{account_id}.r2.cloudflarestorage.com"
-        self._client = boto3.client(
+        self.key_prefix = key_prefix.strip("/")
+        self._client = client or boto3.client(
             "s3",
             endpoint_url=endpoint_url,
             aws_access_key_id=access_key_id,
             aws_secret_access_key=secret_access_key,
-            region_name="auto",
-            config=BotoConfig(signature_version="s3v4"),
+            region_name=region_name or "auto",
+            config=BotoConfig(
+                signature_version="s3v4",
+                request_checksum_calculation="when_required",
+                response_checksum_validation="when_required",
+            ),
         )
 
+    def build_object_key(self, key: str) -> str:
+        clean_key = key.lstrip("/").replace("..", "")
+        if self.key_prefix:
+            return f"{self.key_prefix}/{clean_key}"
+        return clean_key
+
     async def put_bytes(self, key: str, data: bytes, content_type: str) -> str:
-        clean_key = key.lstrip("/")
+        object_key = self.build_object_key(key)
 
         def _upload() -> None:
-            self._client.put_object(
+            self._client.put_object(  # type: ignore[attr-defined]
                 Bucket=self.bucket_name,
-                Key=clean_key,
+                Key=object_key,
                 Body=data,
                 ContentType=content_type,
                 CacheControl="public, max-age=31536000, immutable",
             )
 
         await asyncio.to_thread(_upload)
-        return f"{self.public_base_url}/{clean_key}"
+        return f"{self.public_base_url}/{object_key}"
 
+
+R2StorageBackend = S3StorageBackend
 
 _storage_instance: StorageBackend | None = None
 
@@ -76,13 +93,26 @@ def get_storage_backend() -> StorageBackend:
         return _storage_instance
 
     settings = get_settings()
-    if settings.storage_backend.lower() == "r2":
-        _storage_instance = R2StorageBackend(
-            account_id=settings.r2_account_id,
-            access_key_id=settings.r2_access_key_id,
-            secret_access_key=settings.r2_secret_access_key,
-            bucket_name=settings.r2_bucket_name,
-            public_base_url=settings.r2_public_base_url,
+    backend_kind = settings.storage_backend.lower()
+
+    if backend_kind in ("s3", "r2"):
+        endpoint = settings.s3_endpoint_url or (
+            f"https://{settings.r2_account_id}.r2.cloudflarestorage.com"
+            if settings.r2_account_id
+            else ""
+        )
+        access_key = settings.s3_access_key_id or settings.r2_access_key_id
+        secret_key = settings.s3_secret_access_key or settings.r2_secret_access_key
+        bucket = settings.s3_bucket_name or settings.r2_bucket_name
+        public_url = settings.s3_public_base_url or settings.r2_public_base_url
+        _storage_instance = S3StorageBackend(
+            endpoint_url=endpoint,
+            region_name=settings.s3_region or "auto",
+            access_key_id=access_key,
+            secret_access_key=secret_key,
+            bucket_name=bucket,
+            public_base_url=public_url,
+            key_prefix=settings.s3_key_prefix,
         )
     else:
         _storage_instance = LocalStorageBackend(

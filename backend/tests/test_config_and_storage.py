@@ -1,0 +1,58 @@
+from pathlib import Path
+
+import pytest
+
+from app.config import normalize_asyncpg_url
+from app.services.storage import S3StorageBackend
+
+
+class _FakeS3Client:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, object]] = []
+
+    def put_object(self, **kwargs: object) -> None:
+        self.calls.append(kwargs)
+
+
+def test_normalize_asyncpg_url_for_aiven_and_managed_postgres() -> None:
+    aiven_url = "postgres://avnadmin:secret@pg-pano.aivencloud.com:21840/defaultdb?sslmode=require"
+    assert normalize_asyncpg_url(aiven_url) == (
+        "postgresql+asyncpg://avnadmin:secret@pg-pano.aivencloud.com:21840/defaultdb?ssl=require"
+    )
+
+    pg_url = "postgresql://user:pass@host:5432/pano?sslmode=verify-full&application_name=pano"
+    assert normalize_asyncpg_url(pg_url) == (
+        "postgresql+asyncpg://user:pass@host:5432/pano?ssl=require&application_name=pano"
+    )
+
+    local_url = "postgresql+asyncpg://pano:pass@127.0.0.1:5433/pano"
+    assert normalize_asyncpg_url(local_url) == local_url
+
+
+@pytest.mark.asyncio
+async def test_s3_storage_backend_prefixes_shared_backblaze_bucket() -> None:
+    fake_client = _FakeS3Client()
+    backend = S3StorageBackend(
+        endpoint_url="https://s3.us-west-004.backblazeb2.com",
+        region_name="us-west-004",
+        access_key_id="key",
+        secret_access_key="secret",
+        bucket_name="my-portfolio-bucket",
+        public_base_url="https://f004.backblazeb2.com/file/my-portfolio-bucket/",
+        key_prefix="/pano/",
+        client=fake_client,
+    )
+
+    url = await backend.put_bytes("flyers/abc_cover.webp", b"webp-data", "image/webp")
+    assert url == "https://f004.backblazeb2.com/file/my-portfolio-bucket/pano/flyers/abc_cover.webp"
+    assert len(fake_client.calls) == 1
+    assert fake_client.calls[0]["Bucket"] == "my-portfolio-bucket"
+    assert fake_client.calls[0]["Key"] == "pano/flyers/abc_cover.webp"
+    assert fake_client.calls[0]["ContentType"] == "image/webp"
+
+
+def test_alembic_bundled_schema_matches_docs_schema() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    docs_schema = (repo_root / "docs" / "schema.sql").read_text(encoding="utf-8")
+    alembic_schema = (repo_root / "backend" / "alembic" / "schema.sql").read_text(encoding="utf-8")
+    assert docs_schema == alembic_schema

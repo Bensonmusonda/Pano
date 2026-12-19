@@ -13,7 +13,7 @@ class Base(DeclarativeBase):
 settings = get_settings()
 
 engine = create_async_engine(
-    settings.database_url,
+    settings.effective_database_url,
     pool_pre_ping=True,
     pool_size=10,
     max_overflow=10,
