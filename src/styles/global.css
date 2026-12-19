@@ -1,0 +1,263 @@
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  html {
+    background-color: var(--color-bg-canvas);
+    color: var(--color-text-primary);
+    font-family: var(--font-body);
+    font-size: var(--font-root-size);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--color-bg-canvas);
+    color: var(--color-text-primary);
+    font-size: var(--text-body-size);
+    line-height: var(--text-body-lh);
+    letter-spacing: var(--text-body-ls);
+    overflow: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+    margin: 0;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font-family: inherit;
+  }
+
+  button {
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    color: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pano-display {
+  font-family: var(--font-display);
+  font-size: var(--text-display-size);
+  line-height: var(--text-display-lh);
+  letter-spacing: var(--text-display-ls);
+  font-weight: var(--weight-semibold);
+}
+
+.pano-h1 {
+  font-family: var(--font-display);
+  font-size: var(--text-h1-size);
+  line-height: var(--text-h1-lh);
+  letter-spacing: var(--text-h1-ls);
+  font-weight: var(--weight-semibold);
+}
+
+.pano-h2 {
+  font-family: var(--font-display);
+  font-size: var(--text-h2-size);
+  line-height: var(--text-h2-lh);
+  letter-spacing: var(--text-h2-ls);
+  font-weight: var(--weight-semibold);
+}
+
+.pano-h3 {
+  font-family: var(--font-display);
+  font-size: var(--text-h3-size);
+  line-height: var(--text-h3-lh);
+  letter-spacing: var(--text-h3-ls);
+  font-weight: var(--weight-semibold);
+}
+
+.pano-btn-primary {
+  background-color: var(--color-primary);
+  color: var(--color-on-primary);
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.pano-btn-primary:hover:not(:disabled) {
+  background-color: var(--color-primary-hover);
+  color: var(--color-on-primary);
+}
+
+.pano-btn-primary:visited {
+  color: var(--color-on-primary);
+}
+
+.pano-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-bg-muted) transparent;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.pano-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.pano-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--color-bg-muted);
+  border-radius: var(--radius-pill);
+}
+
+@media (max-width: 899px) {
+  .pano-scroll,
+  .pano-scroll * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  .pano-scroll::-webkit-scrollbar,
+  .pano-scroll *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+/* MapLibre attribution styled strictly via design tokens */
+.maplibregl-ctrl-attrib {
+  background-color: var(--color-bg-surface) !important;
+  color: var(--color-text-muted) !important;
+  border-radius: var(--radius-sm) !important;
+  font-family: var(--font-body) !important;
+  font-size: 11px !important;
+  padding: 2px 6px !important;
+  margin: 0 8px 8px 0 !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+
+.maplibregl-ctrl-attrib a {
+  color: var(--color-text-secondary) !important;
+}
+
+.maplibregl-ctrl-bottom-right {
+  z-index: var(--z-map-controls);
+}
+
+@keyframes pano-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.pano-skeleton {
+  background-color: var(--color-bg-subtle);
+  animation: pano-pulse 1.5s var(--ease-standard) infinite;
+}
+
+.pano-shell {
+  position: relative;
+  height: 100dvh;
+  width: 100%;
+  overflow: hidden;
+  background-color: var(--color-bg-canvas);
+}
+
+/* Responsive layout shell: split pane on desktop >= 900px, map + bottom sheet on mobile */
+.pano-shell-explore {
+  position: relative;
+  height: 100%;
+  width: 100%;
+}
+
+.pano-desktop-pane {
+  display: none;
+}
+
+.pano-mobile-nav {
+  display: grid;
+}
+
+@media (min-width: 900px) {
+  .pano-shell-explore {
+    display: grid;
+    grid-template-columns: var(--desktop-pane-width) minmax(0, 1fr);
+  }
+
+  .pano-desktop-pane {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    background-color: var(--color-bg-surface);
+    border-right: 1px solid var(--color-border-divider);
+    z-index: var(--z-sheet);
+  }
+
+  .pano-mobile-only,
+  .pano-mobile-nav {
+    display: none !important;
+  }
+}
+
+/* Subtle hover/focus tooltips for icon-only navigation buttons */
+.pano-tip {
+  position: relative;
+}
+
+.pano-tip::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%) translateY(2px);
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-text-primary);
+  color: var(--color-text-inverse);
+  font-size: var(--text-caption-size);
+  font-weight: var(--weight-medium);
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
+  z-index: var(--z-toast);
+}
+
+.pano-tip-bottom::after {
+  bottom: auto;
+  top: calc(100% + 6px);
+  transform: translateX(-50%) translateY(-2px);
+}
+
+.pano-tip:hover::after,
+.pano-tip:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}

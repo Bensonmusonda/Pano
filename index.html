@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+      (function () {
+        try {
+          var root = document.documentElement;
+          var pref = window.localStorage.getItem('pano_theme_preference_v1');
+          if (pref !== 'light' && pref !== 'dark' && pref !== 'system') {
+            pref = 'system';
+          }
+          var systemDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var resolved = pref === 'system' ? (systemDark ? 'dark' : 'light') : pref;
+          if (pref === 'light' || pref === 'dark') {
+            root.setAttribute('data-theme', pref);
+          } else {
+            root.removeAttribute('data-theme');
+          }
+          root.setAttribute('data-resolved-theme', resolved);
+
+          var rawApp = window.localStorage.getItem('pano_appearance_v2');
+          var app = rawApp ? JSON.parse(rawApp) : null;
+          root.setAttribute('data-accent', (app && app.accentColor) || 'vibrant-yellow');
+          root.setAttribute('data-font-scale', (app && app.fontScale) || 'default');
+          root.setAttribute('data-radius', (app && app.cornerStyle) || 'default');
+          root.setAttribute('data-density', (app && app.listDensity) || 'comfortable');
+          if (app && app.reduceMotion) {
+            root.setAttribute('data-motion', 'reduce');
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <title>Pano — Local Events on a Map in Lusaka</title>
+    <meta
+      name="description"
+      content="Discover and host local events on a calm, mobile-first map across Lusaka, Zambia."
+    />
+    <meta property="og:title" content="Pano — Local Events on a Map in Lusaka" />
+    <meta
+      property="og:description"
+      content="Discover and host local events on a calm, mobile-first map across Lusaka, Zambia."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FFFFFF" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141414" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Pano" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=2" />
+    <link rel="icon" href="/favicon.ico?v=2" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
+    <link rel="manifest" href="/manifest.webmanifest?v=2" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
