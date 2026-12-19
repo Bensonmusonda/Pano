@@ -6,7 +6,7 @@ You can run the full production stack cleanly for **$0/mo** with no credit card 
 - **Database:** **Aiven Free PostgreSQL** (`1 GB` RAM / `1 GB` disk, supports `postgis`, `pg_trgm`, `citext`, never expires after 30 days).
 - **Backend API:** **Render Free Web Service** (Docker runtime pointing to `backend/`, auto-binds `$PORT`).
 - **Images & Map Tiles:** **Backblaze B2** (`10 GB` free storage, free download egress up to `3×` stored volume/month), isolated inside a `pano/` subfolder (`S3_KEY_PREFIX=pano`) so it shares cleanly with an existing portfolio bucket.
-- **Email OTP:** Free **SMTP** (e.g. Brevo free SMTP or a dedicated Gmail App Password — no custom DNS domain needed).
+- **Email OTP:** **Brevo v3 HTTP API** (`BREVO_API_KEY` over HTTPS port 443 — Render Free Tier blocks raw outbound SMTP ports `25`/`465`/`587`).
 
 ---
 
@@ -56,12 +56,9 @@ You can run the full production stack cleanly for **$0/mo** with no credit card 
    S3_PUBLIC_BASE_URL=
    S3_KEY_PREFIX=
 
-   SMTP_HOST=<smtp-host>
-   SMTP_PORT=587
-   SMTP_USER=<smtp-user>
-   SMTP_PASSWORD=<smtp-password>
-   SMTP_USE_TLS=true
-   EMAIL_FROM=Pano <your-sender-email>
+   # Render Free Tier blocks SMTP ports 25/465/587, so use Brevo HTTP API over HTTPS:
+   BREVO_API_KEY=<your-brevo-xkeysib-api-key>
+   EMAIL_FROM=Pano <your-verified-sender-email>
    ```
 3. On boot, [Dockerfile](../backend/Dockerfile) automatically runs `alembic upgrade head` (creating `postgis`, `pg_trgm`, tables, triggers, Lusaka niches, 12 areas, and 10 venues) before starting `uvicorn` on `$PORT`.
 4. Optional: in Render Shell, run `uv run python -m scripts.seed_dev_data` once if you want sample Lusaka events pre-loaded.

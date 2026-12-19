@@ -119,6 +119,7 @@ async def verify_email_otp(
     is_dev_shortcut = (
         settings.env != "production"
         and settings.dev_expose_otp_hint
+        and not settings.brevo_api_key
         and not settings.resend_api_key
         and not settings.smtp_host
         and code == "123456"

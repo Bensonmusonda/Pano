@@ -1,11 +1,13 @@
 import asyncio
 from email.message import EmailMessage
+from email.utils import parseaddr
 import logging
 import smtplib
 
 import httpx
 
 from app.config import get_settings
+from app.errors import AppError
 
 logger = logging.getLogger("pano.email")
 
@@ -30,7 +32,7 @@ def _send_via_smtp(
     )
     msg.add_alternative(html_body, subtype="html")
 
-    with smtplib.SMTP(host, port, timeout=15) as server:
+    with smtplib.SMTP(host, port, timeout=10) as server:
         if use_tls:
             server.starttls()
         if user and password:
@@ -51,6 +53,40 @@ async def send_otp_email(email: str, code: str) -> None:
         f"</p></div>"
     )
 
+    if settings.brevo_api_key:
+        sender_name, sender_email = parseaddr(settings.email_from)
+        if not sender_email:
+            raise AppError(
+                "EMAIL_FROM must contain a valid sender address.",
+                status_code=500,
+                code="EMAIL_CONFIG_ERROR",
+            )
+        sender_obj: dict[str, str] = {"email": sender_email}
+        if sender_name:
+            sender_obj["name"] = sender_name
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={
+                    "api-key": settings.brevo_api_key,
+                    "accept": "application/json",
+                },
+                json={
+                    "sender": sender_obj,
+                    "to": [{"email": email}],
+                    "subject": f"{code} is your Pano verification code",
+                    "htmlContent": html_body,
+                },
+            )
+            if resp.status_code >= 400:
+                logger.error("Brevo HTTP API error %s: %s", resp.status_code, resp.text)
+                raise AppError(
+                    "Unable to send verification email right now. Please try password sign-in or retry shortly.",
+                    status_code=502,
+                    code="EMAIL_DELIVERY_FAILED",
+                )
+        return
+
     if settings.resend_api_key:
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.post(
@@ -63,24 +99,38 @@ async def send_otp_email(email: str, code: str) -> None:
                     "html": html_body,
                 },
             )
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                logger.error("Resend API error %s: %s", resp.status_code, resp.text)
+                raise AppError(
+                    "Unable to send verification email right now.",
+                    status_code=502,
+                    code="EMAIL_DELIVERY_FAILED",
+                )
         return
 
     if settings.smtp_host:
-        await asyncio.to_thread(
-            _send_via_smtp,
-            settings.smtp_host,
-            settings.smtp_port,
-            settings.smtp_user,
-            settings.smtp_password,
-            settings.smtp_use_tls,
-            settings.email_from or settings.smtp_user,
-            email,
-            code,
-            html_body,
-        )
-        return
+        try:
+            await asyncio.to_thread(
+                _send_via_smtp,
+                settings.smtp_host,
+                settings.smtp_port,
+                settings.smtp_user,
+                settings.smtp_password,
+                settings.smtp_use_tls,
+                settings.email_from or settings.smtp_user,
+                email,
+                code,
+                html_body,
+            )
+            return
+        except (TimeoutError, OSError, smtplib.SMTPException) as exc:
+            logger.error("SMTP delivery failed (%s): %s", settings.smtp_host, exc)
+            raise AppError(
+                "Email SMTP connection timed out (Render free tier blocks port 587 — set BREVO_API_KEY instead, or use password sign-in).",
+                status_code=502,
+                code="EMAIL_DELIVERY_FAILED",
+            ) from exc
 
     if settings.env == "production":
-        logger.error("No email provider configured in production (set RESEND_API_KEY or SMTP_HOST).")
+        logger.error("No email provider configured in production (set BREVO_API_KEY or RESEND_API_KEY).")
     logger.info("DEV EMAIL OTP for %s -> %s (valid 10 minutes)", email, code)

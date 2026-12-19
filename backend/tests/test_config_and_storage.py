@@ -91,6 +91,55 @@ async def test_s3_private_bucket_proxy_urls_when_public_base_url_blank() -> None
     assert fetched["body"] == b"webp-bytes"
 
 
+@pytest.mark.asyncio
+async def test_send_otp_email_via_brevo_http_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    import app.services.email as email_mod
+
+    captured: dict[str, object] = {}
+
+    class _FakeResp:
+        status_code = 201
+        text = "{}"
+
+    class _FakeAsyncClient:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        async def __aenter__(self) -> "_FakeAsyncClient":
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def post(self, url: str, headers: dict[str, str], json: dict[str, object]) -> _FakeResp:
+            captured["url"] = url
+            captured["headers"] = headers
+            captured["json"] = json
+            return _FakeResp()
+
+    monkeypatch.setattr(
+        email_mod,
+        "get_settings",
+        lambda: SimpleNamespace(
+            brevo_api_key="xkeysib-test-key",
+            resend_api_key="",
+            smtp_host="",
+            email_from="Pano <bennieslab@gmail.com>",
+            env="production",
+        ),
+    )
+    monkeypatch.setattr(email_mod.httpx, "AsyncClient", _FakeAsyncClient)
+
+    await email_mod.send_otp_email("guest@lusaka.zm", "654321")
+    assert captured["url"] == "https://api.brevo.com/v3/smtp/email"
+    assert captured["headers"] == {"api-key": "xkeysib-test-key", "accept": "application/json"}
+    body = captured["json"]
+    assert isinstance(body, dict)
+    assert body["sender"] == {"name": "Pano", "email": "bennieslab@gmail.com"}
+    assert body["to"] == [{"email": "guest@lusaka.zm"}]
+
+
 def test_alembic_bundled_schema_matches_docs_schema() -> None:
     repo_root = Path(__file__).resolve().parents[2]
     docs_schema = (repo_root / "docs" / "schema.sql").read_text(encoding="utf-8")

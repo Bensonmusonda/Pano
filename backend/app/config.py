@@ -84,7 +84,9 @@ class Settings(BaseSettings):
     r2_bucket_name: str = "pano-media"
     r2_public_base_url: str = ""
 
-    # Email OTP delivery: Resend API (custom domain) OR SMTP (works without custom domain)
+    # Email OTP delivery: Brevo HTTP API / Resend HTTP API (works on Render free tier),
+    # OR raw SMTP (for VPS hosts that allow outbound port 587/465)
+    brevo_api_key: str = ""
     resend_api_key: str = ""
     smtp_host: str = ""
     smtp_port: int = 587
