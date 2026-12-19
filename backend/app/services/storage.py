@@ -1,11 +1,13 @@
 import asyncio
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import boto3
 from botocore.config import Config as BotoConfig
+from botocore.exceptions import ClientError
 
 from app.config import get_settings
+from app.errors import AppError
 
 
 class StorageBackend(Protocol):
@@ -31,7 +33,9 @@ class LocalStorageBackend:
 
 
 class S3StorageBackend:
-    """S3-compatible object storage (Backblaze B2, Cloudflare R2, AWS S3, MinIO)."""
+    """S3-compatible object storage (Backblaze B2, Cloudflare R2, AWS S3, MinIO).
+    When `public_base_url` is blank (private bucket), uploaded assets are served
+    via `{api_public_base_url}/media/{object_key}` using authenticated S3 reads."""
 
     def __init__(
         self,
@@ -40,14 +44,16 @@ class S3StorageBackend:
         access_key_id: str,
         secret_access_key: str,
         bucket_name: str,
-        public_base_url: str,
+        public_base_url: str = "",
+        api_public_base_url: str = "http://localhost:8000",
         key_prefix: str = "",
         client: object | None = None,
     ) -> None:
         self.bucket_name = bucket_name
         self.public_base_url = public_base_url.rstrip("/")
+        self.api_public_base_url = api_public_base_url.rstrip("/")
         self.key_prefix = key_prefix.strip("/")
-        self._client = client or boto3.client(
+        self._client: Any = client or boto3.client(
             "s3",
             endpoint_url=endpoint_url,
             aws_access_key_id=access_key_id,
@@ -62,7 +68,7 @@ class S3StorageBackend:
 
     def build_object_key(self, key: str) -> str:
         clean_key = key.lstrip("/").replace("..", "")
-        if self.key_prefix:
+        if self.key_prefix and not clean_key.startswith(f"{self.key_prefix}/"):
             return f"{self.key_prefix}/{clean_key}"
         return clean_key
 
@@ -70,7 +76,7 @@ class S3StorageBackend:
         object_key = self.build_object_key(key)
 
         def _upload() -> None:
-            self._client.put_object(  # type: ignore[attr-defined]
+            self._client.put_object(
                 Bucket=self.bucket_name,
                 Key=object_key,
                 Body=data,
@@ -79,7 +85,56 @@ class S3StorageBackend:
             )
 
         await asyncio.to_thread(_upload)
-        return f"{self.public_base_url}/{object_key}"
+        if self.public_base_url:
+            return f"{self.public_base_url}/{object_key}"
+        return f"{self.api_public_base_url}/media/{object_key}"
+
+    async def head_object(self, key: str) -> dict[str, Any]:
+        object_key = self.build_object_key(key)
+
+        def _head() -> dict[str, Any]:
+            try:
+                return dict(self._client.head_object(Bucket=self.bucket_name, Key=object_key))
+            except ClientError as exc:
+                code = str(exc.response.get("Error", {}).get("Code", ""))
+                status_code = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+                if code in ("404", "NoSuchKey", "NotFound") or status_code == 404:
+                    raise AppError("Object not found.", status_code=404, code="NOT_FOUND") from exc
+                raise
+
+        return await asyncio.to_thread(_head)
+
+    async def get_object(
+        self,
+        key: str,
+        range_header: str | None = None,
+    ) -> dict[str, Any]:
+        object_key = self.build_object_key(key)
+
+        def _get() -> dict[str, Any]:
+            kwargs: dict[str, Any] = {"Bucket": self.bucket_name, "Key": object_key}
+            if range_header:
+                kwargs["Range"] = range_header
+            try:
+                resp = self._client.get_object(**kwargs)
+                body_bytes = resp["Body"].read()
+                return {
+                    "body": body_bytes,
+                    "content_type": resp.get("ContentType") or "application/octet-stream",
+                    "content_length": resp.get("ContentLength", len(body_bytes)),
+                    "content_range": resp.get("ContentRange"),
+                    "etag": resp.get("ETag"),
+                }
+            except ClientError as exc:
+                code = str(exc.response.get("Error", {}).get("Code", ""))
+                status_code = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+                if code in ("404", "NoSuchKey", "NotFound") or status_code == 404:
+                    raise AppError("Object not found.", status_code=404, code="NOT_FOUND") from exc
+                if code == "InvalidRange" or status_code == 416:
+                    raise AppError("Requested byte range invalid.", status_code=416, code="RANGE_NOT_SATISFIABLE") from exc
+                raise
+
+        return await asyncio.to_thread(_get)
 
 
 R2StorageBackend = S3StorageBackend
@@ -112,6 +167,7 @@ def get_storage_backend() -> StorageBackend:
             secret_access_key=secret_key,
             bucket_name=bucket,
             public_base_url=public_url,
+            api_public_base_url=settings.public_base_url,
             key_prefix=settings.s3_key_prefix,
         )
     else:

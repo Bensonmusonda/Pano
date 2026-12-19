@@ -7,21 +7,23 @@ from fastapi.responses import StreamingResponse
 
 from app.config import get_settings
 from app.errors import AppError
+from app.services.storage import S3StorageBackend, get_storage_backend
 
 router = APIRouter(tags=["Tiles"])
+media_proxy_router = APIRouter(tags=["Media"])
 
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 _EXPOSE_HEADERS = "Content-Range, Content-Length, Accept-Ranges, ETag"
 
 
-def _resolve_tile_file(filename: str) -> Path:
+def _resolve_tile_file(filename: str) -> Path | None:
     if not filename.endswith(".pmtiles") or "/" in filename or "\\" in filename or ".." in filename:
         raise AppError("Invalid tile archive name.", status_code=400, code="INVALID_FILENAME")
     tiles_dir = (Path(get_settings().local_storage_root).resolve() / "tiles").resolve()
     target = (tiles_dir / filename).resolve()
-    if not str(target).startswith(str(tiles_dir)) or not target.is_file():
-        raise AppError("Tile archive not found.", status_code=404, code="NOT_FOUND")
-    return target
+    if str(target).startswith(str(tiles_dir)) and target.is_file():
+        return target
+    return None
 
 
 def _iter_file_slice(path: Path, start: int, length: int, chunk_size: int = 65536):
@@ -39,6 +41,12 @@ def _iter_file_slice(path: Path, start: int, length: int, chunk_size: int = 6553
 @router.api_route("/tiles/{filename}", methods=["GET", "HEAD"])
 async def serve_pmtiles_range(filename: str, request: Request) -> Response:
     path = _resolve_tile_file(filename)
+    if path is None:
+        storage = get_storage_backend()
+        if isinstance(storage, S3StorageBackend):
+            return await _serve_s3_tile(storage, f"tiles/{filename}", request)
+        raise AppError("Tile archive not found.", status_code=404, code="NOT_FOUND")
+
     stat = os.stat(path)
     total_size = stat.st_size
     etag = f'"{int(stat.st_mtime)}-{total_size}"'
@@ -106,4 +114,79 @@ async def serve_pmtiles_range(filename: str, request: Request) -> Response:
         status_code=206,
         headers=headers,
         media_type="application/vnd.pmtiles",
+    )
+
+
+async def _serve_s3_tile(
+    storage: S3StorageBackend,
+    key: str,
+    request: Request,
+) -> Response:
+    range_header = request.headers.get("range")
+    base_headers = {
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "public, max-age=86400",
+        "Access-Control-Expose-Headers": _EXPOSE_HEADERS,
+    }
+
+    if request.method == "HEAD" and not range_header:
+        meta = await storage.head_object(key)
+        headers = {
+            **base_headers,
+            "Content-Length": str(meta.get("ContentLength", 0)),
+        }
+        if meta.get("ETag"):
+            headers["ETag"] = str(meta["ETag"])
+        return Response(status_code=200, headers=headers, media_type="application/vnd.pmtiles")
+
+    obj = await storage.get_object(key, range_header=range_header)
+    headers = {
+        **base_headers,
+        "Content-Length": str(obj["content_length"]),
+    }
+    if obj.get("etag"):
+        headers["ETag"] = str(obj["etag"])
+    if obj.get("content_range"):
+        headers["Content-Range"] = str(obj["content_range"])
+        status_code = 206
+    else:
+        status_code = 200
+
+    if request.method == "HEAD":
+        return Response(status_code=status_code, headers=headers, media_type="application/vnd.pmtiles")
+
+    return Response(
+        content=obj["body"],
+        status_code=status_code,
+        headers=headers,
+        media_type="application/vnd.pmtiles",
+    )
+
+
+@media_proxy_router.api_route("/media/{object_key:path}", methods=["GET", "HEAD"])
+async def serve_private_s3_media(object_key: str, request: Request) -> Response:
+    clean_key = object_key.lstrip("/")
+    if not clean_key or ".." in clean_key or "\\" in clean_key:
+        raise AppError("Invalid media path.", status_code=400, code="INVALID_MEDIA_PATH")
+
+    storage = get_storage_backend()
+    if not isinstance(storage, S3StorageBackend):
+        raise AppError("Media file not found.", status_code=404, code="NOT_FOUND")
+
+    obj = await storage.get_object(clean_key)
+    headers = {
+        "Content-Length": str(obj["content_length"]),
+        "Cache-Control": "public, max-age=31536000, immutable",
+    }
+    if obj.get("etag"):
+        headers["ETag"] = str(obj["etag"])
+
+    if request.method == "HEAD":
+        return Response(status_code=200, headers=headers, media_type=obj["content_type"])
+
+    return Response(
+        content=obj["body"],
+        status_code=200,
+        headers=headers,
+        media_type=obj["content_type"],
     )

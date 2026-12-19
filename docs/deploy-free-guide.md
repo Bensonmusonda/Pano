@@ -17,23 +17,11 @@ You can run the full production stack cleanly for **$0/mo** with no credit card 
 
 ---
 
-## 2. Backblaze B2 Setup (Flyers + `lusaka.pmtiles`)
+## 2. Backblaze B2 Setup (Private Bucket — $0, No $1 Card Hold Needed)
 
-1. Keep your existing public bucket (or create a dedicated bucket under the same 10 GB free quota) and create an Application Key with Read/Write access (restrictable to prefix `pano/` if desired).
-2. Upload your extracted `backend/storage/tiles/lusaka.pmtiles` (`17.08 MB`) to `pano/tiles/lusaka.pmtiles` inside the bucket.
-3. Add a B2 CORS rule on the bucket allowing your Cloudflare frontend URL so browser MapLibre byte-range requests succeed:
-   ```json
-   [
-     {
-       "corsRuleName": "PanoPMTiles",
-       "allowedOrigins": ["https://<your-cloudflare-frontend-url>"],
-       "allowedHeaders": ["range"],
-       "allowedOperations": ["b2_download_file_by_id", "b2_download_file_by_name"],
-       "exposeHeaders": ["accept-ranges", "content-range", "content-length"],
-       "maxAgeSeconds": 3600
-     }
-   ]
-   ```
+1. Create a **Private** bucket named with hyphens (e.g. `pano-objects`, not underscores) and generate an Application Key with Read/Write access to it.
+2. Upload your extracted `backend/storage/tiles/lusaka.pmtiles` (`17.08 MB`) into `tiles/lusaka.pmtiles` inside that bucket.
+3. Because the bucket stays **Private** and `S3_PUBLIC_BASE_URL` is left blank, FastAPI automatically serves `/media/*` and `/tiles/lusaka.pmtiles` (`HTTP 206` Range Requests) through your Render URL using your B2 keys — **no `$1` public-bucket payment and no B2 CORS rules needed**.
 
 ---
 
@@ -64,9 +52,9 @@ You can run the full production stack cleanly for **$0/mo** with no credit card 
    S3_REGION=<your-b2-region>
    S3_ACCESS_KEY_ID=<b2-key-id>
    S3_SECRET_ACCESS_KEY=<b2-application-key>
-   S3_BUCKET_NAME=<your-bucket-name>
-   S3_PUBLIC_BASE_URL=https://<your-b2-friendly-host>/file/<your-bucket-name>
-   S3_KEY_PREFIX=pano
+   S3_BUCKET_NAME=pano-objects
+   S3_PUBLIC_BASE_URL=
+   S3_KEY_PREFIX=
 
    SMTP_HOST=<smtp-host>
    SMTP_PORT=587
@@ -82,9 +70,9 @@ You can run the full production stack cleanly for **$0/mo** with no credit card 
 
 ## 4. Cloudflare Frontend Variables
 
-Once Render & Backblaze URLs are known, set these in Cloudflare → Workers (`pano`) → Build/Variables and redeploy:
+Once Render is up, set these in Cloudflare → Workers (`pano`) → Build/Variables and redeploy:
 - `VITE_USE_MOCK_API=false`
 - `VITE_ENABLE_DEV_CONTROLS=false`
 - `VITE_API_BASE_URL=https://<your-render-service>.onrender.com/api/v1`
-- `VITE_PMTILES_URL=https://<your-b2-friendly-host>/file/<your-bucket-name>/pano/tiles/lusaka.pmtiles`
+- `VITE_PMTILES_URL=https://<your-render-service>.onrender.com/tiles/lusaka.pmtiles`
 - `VITE_PMTILES_GLYPHS_URL=https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf`

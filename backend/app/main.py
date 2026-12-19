@@ -41,10 +41,15 @@ def create_app() -> FastAPI:
 
     register_exception_handlers(app)
 
-    # Local dev media & PMTiles range server
-    media_root = Path(settings.local_storage_root).resolve() / "media"
-    media_root.mkdir(parents=True, exist_ok=True)
-    app.mount("/media", StaticFiles(directory=str(media_root)), name="media")
+    # Media & PMTiles range server (local disk or Private Backblaze/S3 proxy)
+    backend_kind = settings.storage_backend.lower()
+    has_public_cdn = bool(settings.s3_public_base_url or settings.r2_public_base_url)
+    if backend_kind in ("s3", "r2") and not has_public_cdn:
+        app.include_router(tiles.media_proxy_router)
+    else:
+        media_root = Path(settings.local_storage_root).resolve() / "media"
+        media_root.mkdir(parents=True, exist_ok=True)
+        app.mount("/media", StaticFiles(directory=str(media_root)), name="media")
     app.include_router(tiles.router)
 
     # REST API v1

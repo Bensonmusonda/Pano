@@ -6,12 +6,31 @@ from app.config import normalize_asyncpg_url
 from app.services.storage import S3StorageBackend
 
 
+class _FakeS3Body:
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+
+    def read(self) -> bytes:
+        return self._data
+
+
 class _FakeS3Client:
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []
+        self.objects: dict[str, bytes] = {}
 
     def put_object(self, **kwargs: object) -> None:
         self.calls.append(kwargs)
+        self.objects[str(kwargs["Key"])] = bytes(kwargs["Body"])  # type: ignore[arg-type]
+
+    def get_object(self, **kwargs: object) -> dict[str, object]:
+        data = self.objects[str(kwargs["Key"])]
+        return {
+            "Body": _FakeS3Body(data),
+            "ContentType": "image/webp",
+            "ContentLength": len(data),
+            "ETag": '"fake-etag"',
+        }
 
 
 def test_normalize_asyncpg_url_for_aiven_and_managed_postgres() -> None:
@@ -49,6 +68,27 @@ async def test_s3_storage_backend_prefixes_shared_backblaze_bucket() -> None:
     assert fake_client.calls[0]["Bucket"] == "my-portfolio-bucket"
     assert fake_client.calls[0]["Key"] == "pano/flyers/abc_cover.webp"
     assert fake_client.calls[0]["ContentType"] == "image/webp"
+
+
+@pytest.mark.asyncio
+async def test_s3_private_bucket_proxy_urls_when_public_base_url_blank() -> None:
+    fake_client = _FakeS3Client()
+    backend = S3StorageBackend(
+        endpoint_url="https://s3.us-west-004.backblazeb2.com",
+        region_name="us-west-004",
+        access_key_id="key",
+        secret_access_key="secret",
+        bucket_name="pano-objects",
+        public_base_url="",
+        api_public_base_url="https://pano-api.onrender.com",
+        key_prefix="",
+        client=fake_client,
+    )
+
+    url = await backend.put_bytes("flyers/test_cover.webp", b"webp-bytes", "image/webp")
+    assert url == "https://pano-api.onrender.com/media/flyers/test_cover.webp"
+    fetched = await backend.get_object("flyers/test_cover.webp")
+    assert fetched["body"] == b"webp-bytes"
 
 
 def test_alembic_bundled_schema_matches_docs_schema() -> None:
