@@ -252,7 +252,7 @@ export const AuthPage: React.FC = () => {
                 )}
 
                 {errorMsg && (
-                  <p role="alert" className="m-0 text-[var(--text-body-sm-size)] font-medium text-[var(--color-error-text)]">
+                  <p role="alert" className="pano-alert-error">
                     {errorMsg}
                   </p>
                 )}
@@ -300,7 +300,7 @@ export const AuthPage: React.FC = () => {
                 )}
 
                 {errorMsg && (
-                  <p role="alert" className="m-0 text-[var(--text-body-sm-size)] font-medium text-[var(--color-error-text)]">
+                  <p role="alert" className="pano-alert-error">
                     {errorMsg}
                   </p>
                 )}
@@ -352,7 +352,7 @@ export const AuthPage: React.FC = () => {
                 </div>
 
                 {errorMsg && (
-                  <p role="alert" className="m-0 text-[var(--text-body-sm-size)] font-medium text-[var(--color-error-text)]">
+                  <p role="alert" className="pano-alert-error">
                     {errorMsg}
                   </p>
                 )}
@@ -469,7 +469,7 @@ export const AuthPage: React.FC = () => {
                 </div>
 
                 {errorMsg && (
-                  <p role="alert" className="m-0 text-[var(--text-body-sm-size)] font-medium text-[var(--color-error-text)]">
+                  <p role="alert" className="pano-alert-error">
                     {errorMsg}
                   </p>
                 )}

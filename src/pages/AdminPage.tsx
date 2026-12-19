@@ -577,7 +577,7 @@ const AdminPage: React.FC = () => {
                       </div>
 
                       {tagFormError && (
-                        <p role="alert" className="m-0 text-[var(--text-caption-size)] font-medium text-[var(--color-error-text)]">
+                        <p role="alert" className="pano-alert-error">
                           {tagFormError}
                         </p>
                       )}
@@ -1046,7 +1046,7 @@ const AdminPage: React.FC = () => {
 
                   <div className="pt-2 space-y-3">
                     {seedError && (
-                      <p role="alert" className="m-0 text-[var(--text-body-sm-size)] font-medium text-[var(--color-error-text)]">
+                      <p role="alert" className="pano-alert-error">
                         {seedError}
                       </p>
                     )}

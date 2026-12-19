@@ -56,56 +56,73 @@ async def send_otp_email(email: str, code: str) -> None:
     if settings.brevo_api_key:
         sender_name, sender_email = parseaddr(settings.email_from)
         if not sender_email:
+            logger.error("EMAIL_FROM must contain a valid sender email address.")
             raise AppError(
-                "EMAIL_FROM must contain a valid sender address.",
+                "We couldn't send your verification code right now. Please try password sign-in or try again shortly.",
                 status_code=500,
-                code="EMAIL_CONFIG_ERROR",
+                code="EMAIL_DELIVERY_FAILED",
             )
         sender_obj: dict[str, str] = {"email": sender_email}
         if sender_name:
             sender_obj["name"] = sender_name
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.post(
-                "https://api.brevo.com/v3/smtp/email",
-                headers={
-                    "api-key": settings.brevo_api_key,
-                    "accept": "application/json",
-                },
-                json={
-                    "sender": sender_obj,
-                    "to": [{"email": email}],
-                    "subject": f"{code} is your Pano verification code",
-                    "htmlContent": html_body,
-                },
-            )
-            if resp.status_code >= 400:
-                logger.error("Brevo HTTP API error %s: %s", resp.status_code, resp.text)
-                raise AppError(
-                    "Unable to send verification email right now. Please try password sign-in or retry shortly.",
-                    status_code=502,
-                    code="EMAIL_DELIVERY_FAILED",
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    "https://api.brevo.com/v3/smtp/email",
+                    headers={
+                        "api-key": settings.brevo_api_key,
+                        "accept": "application/json",
+                    },
+                    json={
+                        "sender": sender_obj,
+                        "to": [{"email": email}],
+                        "subject": f"{code} is your Pano verification code",
+                        "htmlContent": html_body,
+                    },
                 )
+        except httpx.HTTPError as exc:
+            logger.error("Brevo HTTP API request failed: %s", exc)
+            raise AppError(
+                "We couldn't send your verification code right now. Please try password sign-in or try again shortly.",
+                status_code=502,
+                code="EMAIL_DELIVERY_FAILED",
+            ) from exc
+        if resp.status_code >= 400:
+            logger.error("Brevo HTTP API error %s: %s", resp.status_code, resp.text)
+            raise AppError(
+                "We couldn't send your verification code right now. Please try password sign-in or try again shortly.",
+                status_code=502,
+                code="EMAIL_DELIVERY_FAILED",
+            )
         return
 
     if settings.resend_api_key:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.post(
-                "https://api.resend.com/emails",
-                headers={"Authorization": f"Bearer {settings.resend_api_key}"},
-                json={
-                    "from": settings.email_from,
-                    "to": [email],
-                    "subject": f"{code} is your Pano verification code",
-                    "html": html_body,
-                },
-            )
-            if resp.status_code >= 400:
-                logger.error("Resend API error %s: %s", resp.status_code, resp.text)
-                raise AppError(
-                    "Unable to send verification email right now.",
-                    status_code=502,
-                    code="EMAIL_DELIVERY_FAILED",
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    "https://api.resend.com/emails",
+                    headers={"Authorization": f"Bearer {settings.resend_api_key}"},
+                    json={
+                        "from": settings.email_from,
+                        "to": [email],
+                        "subject": f"{code} is your Pano verification code",
+                        "html": html_body,
+                    },
                 )
+        except httpx.HTTPError as exc:
+            logger.error("Resend API request failed: %s", exc)
+            raise AppError(
+                "We couldn't send your verification code right now. Please try password sign-in or try again shortly.",
+                status_code=502,
+                code="EMAIL_DELIVERY_FAILED",
+            ) from exc
+        if resp.status_code >= 400:
+            logger.error("Resend API error %s: %s", resp.status_code, resp.text)
+            raise AppError(
+                "We couldn't send your verification code right now. Please try password sign-in or try again shortly.",
+                status_code=502,
+                code="EMAIL_DELIVERY_FAILED",
+            )
         return
 
     if settings.smtp_host:
@@ -126,7 +143,7 @@ async def send_otp_email(email: str, code: str) -> None:
         except (TimeoutError, OSError, smtplib.SMTPException) as exc:
             logger.error("SMTP delivery failed (%s): %s", settings.smtp_host, exc)
             raise AppError(
-                "Email SMTP connection timed out (Render free tier blocks port 587 — set BREVO_API_KEY instead, or use password sign-in).",
+                "We couldn't send your verification code right now. Please try password sign-in or try again shortly.",
                 status_code=502,
                 code="EMAIL_DELIVERY_FAILED",
             ) from exc

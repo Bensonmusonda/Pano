@@ -289,10 +289,7 @@ export const WishComposerSheet: React.FC<WishComposerSheetProps> = ({
           )}
 
           {error && (
-            <p
-              role="alert"
-              className="m-0 rounded-[var(--radius-md)] bg-[var(--color-error-bg)] px-3.5 py-2.5 text-[var(--text-body-sm-size)] font-medium text-[var(--color-error-text)]"
-            >
+            <p role="alert" className="pano-alert-error">
               {error}
             </p>
           )}

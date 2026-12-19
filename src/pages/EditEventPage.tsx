@@ -532,7 +532,7 @@ export const EditEventPage: React.FC = () => {
                 {/* Single Primary CTA */}
                 <div className="pt-2 space-y-3">
                   {formError && (
-                    <p role="alert" className="m-0 text-[var(--text-body-sm-size)] font-medium text-[var(--color-error-text)]">
+                    <p role="alert" className="pano-alert-error">
                       {formError}
                     </p>
                   )}

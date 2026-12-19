@@ -113,6 +113,16 @@
   color: var(--color-on-primary);
 }
 
+.pano-alert-error {
+  background-color: var(--color-error-bg);
+  color: var(--color-error-text);
+  border-radius: var(--radius-md);
+  padding: 0.625rem 0.875rem;
+  font-size: var(--text-body-sm-size);
+  line-height: var(--text-body-sm-lh);
+  font-weight: var(--weight-medium);
+}
+
 .pano-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--color-bg-muted) transparent;

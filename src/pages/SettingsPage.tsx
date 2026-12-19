@@ -291,7 +291,7 @@ export const SettingsPage: React.FC = () => {
               className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] px-3.5 text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
             />
             {deleteError && (
-              <p role="alert" className="m-0 text-[var(--text-caption-size)] font-medium text-[var(--color-error-text)]">
+              <p role="alert" className="pano-alert-error">
                 {deleteError}
               </p>
             )}

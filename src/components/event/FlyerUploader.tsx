@@ -115,7 +115,7 @@ export const FlyerUploader: React.FC<FlyerUploaderProps> = ({
       )}
 
       {error && (
-        <p role="alert" className="m-0 text-[var(--text-caption-size)] font-medium text-[var(--color-error-text)]">
+        <p role="alert" className="pano-alert-error">
           {error}
         </p>
       )}

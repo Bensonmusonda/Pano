@@ -1,13 +1,16 @@
 import asyncio
+import logging
 from pathlib import Path
 from typing import Any, Protocol
 
 import boto3
 from botocore.config import Config as BotoConfig
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from app.config import get_settings
 from app.errors import AppError
+
+logger = logging.getLogger("pano.storage")
 
 
 class StorageBackend(Protocol):
@@ -79,13 +82,21 @@ class S3StorageBackend:
         object_key = self.build_object_key(key)
 
         def _upload() -> None:
-            self._client.put_object(
-                Bucket=self.bucket_name,
-                Key=object_key,
-                Body=data,
-                ContentType=content_type,
-                CacheControl="public, max-age=31536000, immutable",
-            )
+            try:
+                self._client.put_object(
+                    Bucket=self.bucket_name,
+                    Key=object_key,
+                    Body=data,
+                    ContentType=content_type,
+                    CacheControl="public, max-age=31536000, immutable",
+                )
+            except (ClientError, BotoCoreError) as exc:
+                logger.exception("S3 upload failed for key %s: %s", object_key, exc)
+                raise AppError(
+                    "Unable to save media right now. Please try again in a moment.",
+                    status_code=502,
+                    code="STORAGE_UNAVAILABLE",
+                ) from exc
 
         await asyncio.to_thread(_upload)
         if self.public_base_url:
@@ -103,7 +114,19 @@ class S3StorageBackend:
                 status_code = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
                 if code in ("404", "NoSuchKey", "NotFound") or status_code == 404:
                     raise AppError("Object not found.", status_code=404, code="NOT_FOUND") from exc
-                raise
+                logger.exception("S3 head_object failed for key %s: %s", object_key, exc)
+                raise AppError(
+                    "Unable to access media storage right now. Please try again in a moment.",
+                    status_code=502,
+                    code="STORAGE_UNAVAILABLE",
+                ) from exc
+            except BotoCoreError as exc:
+                logger.exception("S3 head_object transport failed for key %s: %s", object_key, exc)
+                raise AppError(
+                    "Unable to access media storage right now. Please try again in a moment.",
+                    status_code=502,
+                    code="STORAGE_UNAVAILABLE",
+                ) from exc
 
         return await asyncio.to_thread(_head)
 
@@ -135,7 +158,19 @@ class S3StorageBackend:
                     raise AppError("Object not found.", status_code=404, code="NOT_FOUND") from exc
                 if code == "InvalidRange" or status_code == 416:
                     raise AppError("Requested byte range invalid.", status_code=416, code="RANGE_NOT_SATISFIABLE") from exc
-                raise
+                logger.exception("S3 get_object failed for key %s: %s", object_key, exc)
+                raise AppError(
+                    "Unable to access media storage right now. Please try again in a moment.",
+                    status_code=502,
+                    code="STORAGE_UNAVAILABLE",
+                ) from exc
+            except BotoCoreError as exc:
+                logger.exception("S3 get_object transport failed for key %s: %s", object_key, exc)
+                raise AppError(
+                    "Unable to access media storage right now. Please try again in a moment.",
+                    status_code=502,
+                    code="STORAGE_UNAVAILABLE",
+                ) from exc
 
         return await asyncio.to_thread(_get)
 

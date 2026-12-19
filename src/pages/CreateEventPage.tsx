@@ -567,7 +567,7 @@ export const CreateEventPage: React.FC = () => {
 
               <div className="pt-2 space-y-3">
                 {stepError && (
-                  <p role="alert" className="m-0 text-[var(--text-body-sm-size)] font-medium text-[var(--color-error-text)]">
+                  <p role="alert" className="pano-alert-error">
                     {stepError}
                   </p>
                 )}
@@ -710,7 +710,7 @@ export const CreateEventPage: React.FC = () => {
 
               <div className="pt-2 space-y-3">
                 {stepError && (
-                  <p role="alert" className="m-0 text-[var(--text-body-sm-size)] font-medium text-[var(--color-error-text)]">
+                  <p role="alert" className="pano-alert-error">
                     {stepError}
                   </p>
                 )}
@@ -823,7 +823,7 @@ export const CreateEventPage: React.FC = () => {
 
               <div className="pt-2 space-y-3">
                 {stepError && (
-                  <p role="alert" className="m-0 text-[var(--text-body-sm-size)] font-medium text-[var(--color-error-text)]">
+                  <p role="alert" className="pano-alert-error">
                     {stepError}
                   </p>
                 )}

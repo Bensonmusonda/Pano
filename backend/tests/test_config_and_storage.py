@@ -140,6 +140,82 @@ async def test_send_otp_email_via_brevo_http_api(monkeypatch: pytest.MonkeyPatch
     assert body["to"] == [{"email": "guest@lusaka.zm"}]
 
 
+@pytest.mark.asyncio
+async def test_email_delivery_errors_do_not_leak_internal_details(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+    import app.services.email as email_mod
+    from app.errors import AppError
+
+    def _boom_smtp(*_args: object, **_kwargs: object) -> None:
+        raise TimeoutError("timed out connecting to smtp-relay.brevo.com:587")
+
+    monkeypatch.setattr(
+        email_mod,
+        "get_settings",
+        lambda: SimpleNamespace(
+            brevo_api_key="",
+            resend_api_key="",
+            smtp_host="smtp-relay.brevo.com",
+            smtp_port=587,
+            smtp_user="u",
+            smtp_password="p",
+            smtp_use_tls=True,
+            email_from="Pano <bennieslab@gmail.com>",
+            env="production",
+        ),
+    )
+    monkeypatch.setattr(email_mod, "_send_via_smtp", _boom_smtp)
+
+    with pytest.raises(AppError) as exc_info:
+        await email_mod.send_otp_email("guest@lusaka.zm", "654321")
+
+    msg = exc_info.value.message
+    assert exc_info.value.status_code == 502
+    assert exc_info.value.code == "EMAIL_DELIVERY_FAILED"
+    for forbidden in ("SMTP", "Render", "587", "BREVO_API_KEY", "smtp-relay"):
+        assert forbidden.lower() not in msg.lower()
+
+
+@pytest.mark.asyncio
+async def test_s3_errors_do_not_leak_provider_details() -> None:
+    from botocore.exceptions import ClientError
+    from app.errors import AppError
+
+    class _FailingS3Client:
+        def put_object(self, **_kwargs: object) -> None:
+            raise ClientError(
+                {"Error": {"Code": "AccessDenied", "Message": "Secret bucket denied"}, "ResponseMetadata": {"HTTPStatusCode": 403}},
+                "PutObject",
+            )
+
+        def get_object(self, **_kwargs: object) -> dict[str, object]:
+            raise ClientError(
+                {"Error": {"Code": "InternalError", "Message": "Backblaze internal failure"}, "ResponseMetadata": {"HTTPStatusCode": 500}},
+                "GetObject",
+            )
+
+    backend = S3StorageBackend(
+        endpoint_url="https://s3.us-east-005.backblazeb2.com",
+        region_name="us-east-005",
+        access_key_id="key",
+        secret_access_key="secret",
+        bucket_name="pano-objects",
+        public_base_url="",
+        api_public_base_url="https://pano-8iev.onrender.com",
+        key_prefix="",
+        client=_FailingS3Client(),
+    )
+
+    for call in (backend.put_bytes("flyers/a.webp", b"x", "image/webp"), backend.get_object("tiles/lusaka.pmtiles")):
+        with pytest.raises(AppError) as exc_info:
+            await call
+        msg = exc_info.value.message
+        assert exc_info.value.status_code == 502
+        assert exc_info.value.code == "STORAGE_UNAVAILABLE"
+        for forbidden in ("Backblaze", "pano-objects", "AccessDenied", "InternalError", "s3"):
+            assert forbidden.lower() not in msg.lower()
+
+
 def test_alembic_bundled_schema_matches_docs_schema() -> None:
     repo_root = Path(__file__).resolve().parents[2]
     docs_schema = (repo_root / "docs" / "schema.sql").read_text(encoding="utf-8")

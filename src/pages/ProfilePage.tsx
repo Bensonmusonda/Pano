@@ -279,7 +279,7 @@ export const ProfilePage: React.FC = () => {
                     </div>
 
                     {editError && (
-                      <p role="alert" className="m-0 text-[var(--text-body-sm-size)] font-medium text-[var(--color-error-text)]">
+                      <p role="alert" className="pano-alert-error">
                         {editError}
                       </p>
                     )}

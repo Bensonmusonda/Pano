@@ -66,15 +66,27 @@ export async function apiRequest<T>(
   const { body, query, headers, ...rest } = options;
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
 
-  const response = await fetch(buildUrl(path, query), {
-    credentials: 'include',
-    ...rest,
-    headers: {
-      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-      ...headers,
-    },
-    body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path, query), {
+      credentials: 'include',
+      ...rest,
+      headers: {
+        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+        ...headers,
+      },
+      body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new ApiError(
+      'Unable to reach Pano right now. Check your connection and try again.',
+      0,
+      'NETWORK_ERROR',
+    );
+  }
 
   if (response.status === 204) {
     return undefined as T;
@@ -108,7 +120,9 @@ export async function apiRequest<T>(
     const message =
       (nested && typeof nested.message === 'string' ? nested.message : null) ||
       detailMessage ||
-      `Request failed with status ${response.status}`;
+      (response.status >= 500
+        ? 'Something went wrong on our side. Please try again in a moment.'
+        : 'Unable to complete that request. Please try again.');
     const code =
       (nested && typeof nested.code === 'string' ? nested.code : null) || 'API_ERROR';
     const fieldErrors =
