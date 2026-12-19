@@ -53,9 +53,12 @@ class S3StorageBackend:
         self.public_base_url = public_base_url.rstrip("/")
         self.api_public_base_url = api_public_base_url.rstrip("/")
         self.key_prefix = key_prefix.strip("/")
+        normalized_endpoint = endpoint_url.strip()
+        if normalized_endpoint and not normalized_endpoint.startswith(("http://", "https://")):
+            normalized_endpoint = f"https://{normalized_endpoint}"
         self._client: Any = client or boto3.client(
             "s3",
-            endpoint_url=endpoint_url,
+            endpoint_url=normalized_endpoint,
             aws_access_key_id=access_key_id,
             aws_secret_access_key=secret_access_key,
             region_name=region_name or "auto",

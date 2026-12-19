@@ -52,6 +52,10 @@ def create_app() -> FastAPI:
         app.mount("/media", StaticFiles(directory=str(media_root)), name="media")
     app.include_router(tiles.router)
 
+    @app.get("/", include_in_schema=False)
+    async def root_status() -> dict[str, str]:
+        return {"status": "ok", "service": "pano-api"}
+
     # REST API v1
     api_prefix = "/api/v1"
     app.include_router(system.router, prefix=api_prefix)
