@@ -97,13 +97,21 @@ export const SettingsPage: React.FC = () => {
       ? 'No accounts blocked'
       : `${blockedCount} ${blockedCount === 1 ? 'account' : 'accounts'} blocked`;
 
+  const handleBack = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate(currentUser ? '/profile' : '/');
+    }
+  };
+
   return (
     <AppShell hideMobileNav>
       <div className="pano-scroll h-full overflow-y-auto bg-[var(--color-bg-canvas)]">
         <PageHeader
           title="Settings"
-          onBack={() => navigate('/profile')}
-          backAriaLabel="Back to Profile"
+          onBack={handleBack}
+          backAriaLabel={currentUser ? 'Back to Profile' : 'Back'}
         />
 
         <main className="mx-auto max-w-2xl px-4 py-6 pb-16 space-y-7">
@@ -232,7 +240,7 @@ export const SettingsPage: React.FC = () => {
                 </button>
               </div>
             ) : (
-              <div className="overflow-hidden rounded-[var(--radius-lg)] bg-[var(--color-bg-subtle)]">
+              <div className="divide-y divide-[var(--color-border-divider)] overflow-hidden rounded-[var(--radius-lg)] bg-[var(--color-bg-subtle)]">
                 <Link
                   to="/auth"
                   state={{ returnTo: '/settings' }}
@@ -243,10 +251,35 @@ export const SettingsPage: React.FC = () => {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]">
-                      Sign in to Pano
+                      Sign in
                     </span>
                     <span className="block truncate text-[var(--text-caption-size)] text-[var(--color-text-secondary)]">
                       Host gatherings and manage blocked organizers
+                    </span>
+                  </span>
+                  <Icon
+                    icon={PANO_ICONS.chevronRight}
+                    width={18}
+                    height={18}
+                    aria-hidden="true"
+                    className="shrink-0 text-[var(--color-text-muted)]"
+                  />
+                </Link>
+
+                <Link
+                  to="/auth?tab=create"
+                  state={{ returnTo: '/settings', tab: 'create' }}
+                  className="flex min-h-[64px] items-center gap-3.5 px-4 py-3 text-inherit no-underline hover:bg-[var(--color-bg-muted)] transition-colors"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-bg-surface)] text-[var(--color-text-secondary)]">
+                    <Icon icon={PANO_ICONS.plus} width={20} height={20} aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]">
+                      Create account
+                    </span>
+                    <span className="block truncate text-[var(--text-caption-size)] text-[var(--color-text-secondary)]">
+                      New to Pano? Set up an account in seconds
                     </span>
                   </span>
                   <Icon

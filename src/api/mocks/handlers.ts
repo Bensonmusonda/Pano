@@ -1,5 +1,6 @@
 import { env } from '../../config/env';
 import { compressImageFile } from '../../lib/imageCompress';
+import { validatePasswordStrength } from '../../lib/password';
 import { ApiError } from '../client';
 import type {
   AppConfig,
@@ -78,6 +79,17 @@ function withEditPermission(event: EventDetail, viewer: UserProfile | null): Eve
   return {
     ...event,
     canEdit: Boolean(viewer && (event.organizer.id === viewer.id || viewer.role === 'admin')),
+  };
+}
+
+function withWishFlags(wish: EventWish, actorId: string, isAdmin: boolean): EventWish {
+  const isBackedByMe = wish.supporterIds.includes(actorId);
+  const isPostedByMe = wish.author.id === actorId;
+  return {
+    ...wish,
+    isBackedByMe,
+    isPostedByMe,
+    canDelete: isPostedByMe || isAdmin,
   };
 }
 
@@ -180,8 +192,9 @@ export const mockHandlers = {
     displayName: string;
   }): Promise<AuthResponse> {
     await simulateLatency();
-    if (payload.password.length < 6) {
-      throw new ApiError('Password must be at least 6 characters.', 400, 'WEAK_PASSWORD');
+    const passwordError = validatePasswordStrength(payload.password, payload.email);
+    if (passwordError) {
+      throw new ApiError(passwordError, 400, 'WEAK_PASSWORD');
     }
     const db = loadMockDb();
     const email = payload.email.trim().toLowerCase();
@@ -289,7 +302,8 @@ export const mockHandlers = {
   // Media
   async uploadMedia(file: File, _purpose: 'flyer' | 'avatar'): Promise<MediaUploadResult> {
     await simulateLatency(180);
-    return compressImageFile(file);
+    const compressed = await compressImageFile(file);
+    return { ...compressed, thumbUrl: compressed.url };
   },
 
   // Events
@@ -361,6 +375,7 @@ export const mockHandlers = {
       areaName: payload.areaName?.trim() || 'Lusaka',
       landmarkHint: payload.landmarkHint.trim(),
       flyerUrl: payload.flyerUrl ?? null,
+      thumbUrl: payload.thumbUrl ?? payload.flyerUrl ?? null,
       posterTone: payload.posterTone || 'eucalyptus',
       tags: resolvedTags,
       status: 'published',
@@ -404,6 +419,11 @@ export const mockHandlers = {
     if (payload.areaName !== undefined) event.areaName = payload.areaName.trim();
     if (payload.landmarkHint !== undefined) event.landmarkHint = payload.landmarkHint.trim();
     if (payload.flyerUrl !== undefined) event.flyerUrl = payload.flyerUrl;
+    if (payload.thumbUrl !== undefined) {
+      event.thumbUrl = payload.thumbUrl;
+    } else if (payload.flyerUrl !== undefined) {
+      event.thumbUrl = payload.flyerUrl;
+    }
     if (payload.posterTone !== undefined) event.posterTone = payload.posterTone;
     if (payload.tagSlugs !== undefined) {
       event.tags = db.tags.filter((t) => payload.tagSlugs!.includes(t.slug));
@@ -651,6 +671,7 @@ export const mockHandlers = {
       areaName: payload.areaName?.trim() || 'Lusaka',
       landmarkHint: payload.landmarkHint.trim(),
       flyerUrl: payload.flyerUrl ?? null,
+      thumbUrl: payload.thumbUrl ?? payload.flyerUrl ?? null,
       posterTone: payload.posterTone || 'eucalyptus',
       tags: resolvedTags,
       status: 'published',
@@ -670,7 +691,12 @@ export const mockHandlers = {
   async listWishes(params: ListWishesParams = {}): Promise<EventWish[]> {
     await simulateLatency(140);
     const db = loadMockDb();
-    const viewerId = db.sessionUserId;
+    const viewer = db.sessionUserId
+      ? (db.users.find((u) => u.id === db.sessionUserId) ?? null)
+      : null;
+    const viewerId = viewer?.id ?? null;
+    const actorId = viewerId ?? 'guest-local';
+    const isAdmin = viewer?.role === 'admin';
     const blockedIds = new Set<string>();
     if (viewerId) {
       db.blocks.forEach((b) => {
@@ -679,12 +705,14 @@ export const mockHandlers = {
       });
     }
 
-    return db.wishes.filter((w) => {
-      if (blockedIds.has(w.author.id)) return false;
-      if (params.niche && w.nicheSlug !== params.niche) return false;
-      if (params.areaSlug && w.areaSlug !== params.areaSlug) return false;
-      return true;
-    });
+    return db.wishes
+      .filter((w) => {
+        if (blockedIds.has(w.author.id)) return false;
+        if (params.niche && w.nicheSlug !== params.niche) return false;
+        if (params.areaSlug && w.areaSlug !== params.areaSlug) return false;
+        return true;
+      })
+      .map((w) => withWishFlags(w, actorId, isAdmin));
   },
 
   async createWish(payload: CreateWishPayload): Promise<EventWish> {
@@ -733,7 +761,7 @@ export const mockHandlers = {
 
     db.wishes.unshift(wish);
     saveMockDb(db);
-    return wish;
+    return withWishFlags(wish, author.id, user?.role === 'admin');
   },
 
   async toggleWishSupport(wishId: string, guestActorId = 'guest-local'): Promise<EventWish> {
@@ -742,7 +770,10 @@ export const mockHandlers = {
     const wish = db.wishes.find((w) => w.id === wishId);
     if (!wish) throw new ApiError('Wish not found.', 404, 'NOT_FOUND');
 
-    const actorId = db.sessionUserId || guestActorId;
+    const user = db.sessionUserId
+      ? (db.users.find((u) => u.id === db.sessionUserId) ?? null)
+      : null;
+    const actorId = user?.id || guestActorId;
     const alreadySupported = wish.supporterIds.includes(actorId);
     if (alreadySupported) {
       wish.supporterIds = wish.supporterIds.filter((id) => id !== actorId);
@@ -753,7 +784,7 @@ export const mockHandlers = {
     }
 
     saveMockDb(db);
-    return { ...wish };
+    return withWishFlags(wish, actorId, user?.role === 'admin');
   },
 
   async deleteWish(wishId: string, guestActorId = 'guest-local'): Promise<void> {

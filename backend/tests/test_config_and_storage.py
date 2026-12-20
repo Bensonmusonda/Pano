@@ -9,24 +9,47 @@ from app.services.storage import S3StorageBackend
 class _FakeS3Body:
     def __init__(self, data: bytes) -> None:
         self._data = data
+        self.closed = False
 
     def read(self) -> bytes:
         return self._data
+
+    def iter_chunks(self, chunk_size: int = 65536):
+        for i in range(0, len(self._data), chunk_size):
+            yield self._data[i : i + chunk_size]
+
+    def close(self) -> None:
+        self.closed = True
 
 
 class _FakeS3Client:
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []
+        self.head_calls = 0
+        self.get_calls = 0
+        self.last_body: _FakeS3Body | None = None
         self.objects: dict[str, bytes] = {}
 
     def put_object(self, **kwargs: object) -> None:
         self.calls.append(kwargs)
         self.objects[str(kwargs["Key"])] = bytes(kwargs["Body"])  # type: ignore[arg-type]
 
-    def get_object(self, **kwargs: object) -> dict[str, object]:
+    def head_object(self, **kwargs: object) -> dict[str, object]:
+        self.head_calls += 1
         data = self.objects[str(kwargs["Key"])]
         return {
-            "Body": _FakeS3Body(data),
+            "ContentType": "application/vnd.pmtiles",
+            "ContentLength": len(data),
+            "ETag": '"fake-etag"',
+        }
+
+    def get_object(self, **kwargs: object) -> dict[str, object]:
+        self.get_calls += 1
+        data = self.objects[str(kwargs["Key"])]
+        body = _FakeS3Body(data)
+        self.last_body = body
+        return {
+            "Body": body,
             "ContentType": "image/webp",
             "ContentLength": len(data),
             "ETag": '"fake-etag"',
@@ -221,3 +244,61 @@ def test_alembic_bundled_schema_matches_docs_schema() -> None:
     docs_schema = (repo_root / "docs" / "schema.sql").read_text(encoding="utf-8")
     alembic_schema = (repo_root / "backend" / "alembic" / "schema.sql").read_text(encoding="utf-8")
     assert docs_schema == alembic_schema
+
+
+@pytest.mark.asyncio
+async def test_s3_open_object_stream_and_ranged_head_tile_proxy() -> None:
+    from starlette.requests import Request
+    from app.routers.tiles import _serve_s3_tile
+
+    fake_client = _FakeS3Client()
+    backend = S3StorageBackend(
+        endpoint_url="https://s3.us-west-004.backblazeb2.com",
+        region_name="us-west-004",
+        access_key_id="key",
+        secret_access_key="secret",
+        bucket_name="pano-objects",
+        public_base_url="",
+        api_public_base_url="https://pano-api.onrender.com",
+        client=fake_client,
+    )
+    payload = b"0123456789" * 10
+    await backend.put_bytes("tiles/lusaka.pmtiles", payload, "application/vnd.pmtiles")
+
+    # Ranged HEAD uses metadata-only head_object and never calls get_object
+    head_req = Request(
+        {
+            "type": "http",
+            "method": "HEAD",
+            "path": "/tiles/lusaka.pmtiles",
+            "headers": [(b"range", b"bytes=0-9")],
+        }
+    )
+    head_resp = await _serve_s3_tile(backend, "tiles/lusaka.pmtiles", head_req)
+    assert head_resp.status_code == 206
+    assert head_resp.headers["content-range"] == "bytes 0-9/100"
+    assert head_resp.headers["content-length"] == "10"
+    assert fake_client.head_calls == 1
+    assert fake_client.get_calls == 0
+
+    # Streaming read yields chunks and closes underlying S3 body
+    streamed = await backend.open_object_stream("tiles/lusaka.pmtiles", chunk_size=16)
+    chunks = list(streamed["stream"])
+    assert b"".join(chunks) == payload
+    assert len(chunks) > 1
+    assert fake_client.last_body is not None and fake_client.last_body.closed is True
+
+
+def test_production_app_disables_openapi_and_docs(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.config import get_settings
+    from app.main import create_app
+
+    monkeypatch.setenv("ENV", "production")
+    get_settings.cache_clear()
+    try:
+        prod_app = create_app()
+        assert prod_app.docs_url is None
+        assert prod_app.redoc_url is None
+        assert prod_app.openapi_url is None
+    finally:
+        get_settings.cache_clear()

@@ -6,7 +6,7 @@ import { PANO_ICONS } from '../../lib/icons';
 interface FlyerUploaderProps {
   flyerUrl: string | null;
   compressedKb: number | null;
-  onUploaded: (url: string, sizeKb: number) => void;
+  onUploaded: (url: string, sizeKb: number, thumbUrl?: string | null) => void;
   onRemove: () => void;
 }
 
@@ -35,7 +35,7 @@ export const FlyerUploader: React.FC<FlyerUploaderProps> = ({
     try {
       const result = await uploadMedia(file, 'flyer');
       const sizeKb = Math.max(1, Math.round(result.sizeBytes / 1024));
-      onUploaded(result.url, sizeKb);
+      onUploaded(result.url, sizeKb, result.thumbUrl ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to process image.');
     } finally {

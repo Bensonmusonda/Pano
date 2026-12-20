@@ -1,4 +1,10 @@
-import { apiRequest, getMockHandlers, isMockMode } from './client';
+import {
+  apiRequest,
+  clearSessionToken,
+  getMockHandlers,
+  isMockMode,
+  setSessionToken,
+} from './client';
 import type { AuthResponse } from './types';
 
 export async function requestEmailOtp(payload: {
@@ -17,10 +23,12 @@ export async function verifyEmailOtp(payload: {
   displayName?: string;
 }): Promise<AuthResponse> {
   if (isMockMode()) return (await getMockHandlers()).verifyEmailOtp(payload);
-  return apiRequest<AuthResponse>('/auth/otp/verify', {
+  const res = await apiRequest<AuthResponse>('/auth/otp/verify', {
     method: 'POST',
     body: payload,
   });
+  setSessionToken(res.sessionToken ?? null);
+  return res;
 }
 
 export async function registerWithPassword(payload: {
@@ -29,10 +37,12 @@ export async function registerWithPassword(payload: {
   displayName: string;
 }): Promise<AuthResponse> {
   if (isMockMode()) return (await getMockHandlers()).registerWithPassword(payload);
-  return apiRequest<AuthResponse>('/auth/register', {
+  const res = await apiRequest<AuthResponse>('/auth/register', {
     method: 'POST',
     body: payload,
   });
+  setSessionToken(res.sessionToken ?? null);
+  return res;
 }
 
 export async function loginWithPassword(payload: {
@@ -40,13 +50,19 @@ export async function loginWithPassword(payload: {
   password: string;
 }): Promise<AuthResponse> {
   if (isMockMode()) return (await getMockHandlers()).loginWithPassword(payload);
-  return apiRequest<AuthResponse>('/auth/login', {
+  const res = await apiRequest<AuthResponse>('/auth/login', {
     method: 'POST',
     body: payload,
   });
+  setSessionToken(res.sessionToken ?? null);
+  return res;
 }
 
 export async function logout(): Promise<void> {
   if (isMockMode()) return (await getMockHandlers()).logout();
-  return apiRequest<void>('/auth/logout', { method: 'POST' });
+  try {
+    await apiRequest<void>('/auth/logout', { method: 'POST' });
+  } finally {
+    clearSessionToken();
+  }
 }

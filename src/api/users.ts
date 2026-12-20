@@ -1,4 +1,4 @@
-import { apiRequest, getMockHandlers, isMockMode } from './client';
+import { apiRequest, clearSessionToken, getMockHandlers, isMockMode } from './client';
 import type { ThemePreference, UserProfile, UserSummary } from './types';
 
 export async function getCurrentUser(): Promise<UserProfile | null> {
@@ -19,7 +19,8 @@ export async function updateCurrentUser(payload: {
 
 export async function deleteAccount(payload: { confirmText: 'DELETE' }): Promise<void> {
   if (isMockMode()) return (await getMockHandlers()).deleteAccount(payload);
-  return apiRequest<void>('/me', { method: 'DELETE', body: payload });
+  await apiRequest<void>('/me', { method: 'DELETE', body: payload });
+  clearSessionToken();
 }
 
 export async function getUserProfile(userId: string): Promise<UserSummary> {

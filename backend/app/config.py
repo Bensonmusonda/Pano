@@ -49,6 +49,9 @@ class Settings(BaseSettings):
 
     env: str = "development"
     database_url: str = "postgresql+asyncpg://pano:pano_dev_password@127.0.0.1:5433/pano"
+    db_pool_size: int = 4
+    db_max_overflow: int = 4
+    db_pool_recycle: int = 300
 
     session_cookie_name: str = "pano_session"
     session_cookie_secure: bool = False

@@ -74,6 +74,7 @@ async def upload_media(
 
     return MediaUploadResultDTO(
         url=cover_url,
+        thumbUrl=thumb_url,
         sizeBytes=asset.size_bytes,
         width=asset.width_px,
         height=asset.height_px,

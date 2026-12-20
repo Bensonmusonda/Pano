@@ -168,10 +168,10 @@ async def verify_email_otp(
         if email in settings.admin_email_set and user.role != "admin":
             user.role = "admin"
 
-    await create_user_session(db, user, request, response)
+    raw_token = await create_user_session(db, user, request, response)
     profile = await serialize_user_profile(db, user)
     await db.commit()
-    return AuthResponseDTO(user=profile, isNewUser=is_new_user)
+    return AuthResponseDTO(user=profile, isNewUser=is_new_user, sessionToken=raw_token)
 
 
 @router.post("/register", response_model=AuthResponseDTO)
@@ -181,7 +181,6 @@ async def register_with_password(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> AuthResponseDTO:
-    settings = get_settings()
     email = str(payload.email).strip().lower()
     ip_hash = hash_client_ip(request)
 
@@ -195,22 +194,22 @@ async def register_with_password(
             code="EMAIL_EXISTS",
         )
 
-    is_admin = email in settings.admin_email_set
+    # Admin privileges are only granted after verified email ownership (OTP verify).
     user = User(
         email=email,
         password_hash=hash_password(payload.password),
         display_name=payload.displayName.strip(),
         bio="",
-        role="admin" if is_admin else "member",
+        role="member",
         status="active",
     )
     db.add(user)
     await db.flush()
 
-    await create_user_session(db, user, request, response)
+    raw_token = await create_user_session(db, user, request, response)
     profile = await serialize_user_profile(db, user)
     await db.commit()
-    return AuthResponseDTO(user=profile, isNewUser=True)
+    return AuthResponseDTO(user=profile, isNewUser=True, sessionToken=raw_token)
 
 
 @router.post("/login", response_model=AuthResponseDTO)
@@ -233,10 +232,10 @@ async def login_with_password(
     if user.status == "deleted":
         raise AppError("Invalid email or password.", status_code=401, code="INVALID_CREDENTIALS")
 
-    await create_user_session(db, user, request, response)
+    raw_token = await create_user_session(db, user, request, response)
     profile = await serialize_user_profile(db, user)
     await db.commit()
-    return AuthResponseDTO(user=profile)
+    return AuthResponseDTO(user=profile, sessionToken=raw_token)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

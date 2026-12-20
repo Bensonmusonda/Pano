@@ -14,23 +14,33 @@ from app.security import (
     get_blocked_user_ids,
     get_optional_user,
     hash_client_ip,
+    hash_guest_actor_id,
 )
 from app.serializers import make_initials, serialize_tag, serialize_user_summary, to_iso_utc
 
 router = APIRouter(prefix="/wishes", tags=["Wishes"])
 
 
-def _resolve_actor_key(viewer: User | None, x_pano_guest_id: str | None, ip_hash: str) -> str:
+def _resolve_explicit_actor_key(viewer: User | None, x_pano_guest_id: str | None) -> str | None:
     if viewer is not None:
         return str(viewer.id)
     if x_pano_guest_id and len(x_pano_guest_id.strip()) >= 4:
-        return x_pano_guest_id.strip()[:80]
-    return f"guest-{ip_hash[:16]}"
+        return hash_guest_actor_id(x_pano_guest_id)
+    return None
+
+
+def _resolve_actor_key(viewer: User | None, x_pano_guest_id: str | None, ip_hash: str) -> str:
+    explicit = _resolve_explicit_actor_key(viewer, x_pano_guest_id)
+    if explicit is not None:
+        return explicit
+    return f"g_ip_{ip_hash[:16]}"
 
 
 async def _serialize_wishes(
     db: AsyncSession,
     wishes: list[Wish],
+    viewer: User | None = None,
+    viewer_actor_key: str | None = None,
 ) -> list[EventWishDTO]:
     if not wishes:
         return []
@@ -106,7 +116,7 @@ async def _serialize_wishes(
         else:
             g_name = w.guest_name or "Lusaka neighbor"
             author_dto = UserSummaryDTO(
-                id=w.guest_actor_id or "guest-local",
+                id="guest",
                 displayName=g_name,
                 initials=make_initials(g_name),
                 avatarUrl=None,
@@ -115,6 +125,13 @@ async def _serialize_wishes(
             )
 
         sup_list = supporters_by_wish.get(w.id, [])
+        public_supporters = [actor for actor in sup_list if not actor.startswith(("g_", "guest-"))]
+        is_backed = bool(viewer_actor_key and viewer_actor_key in sup_list)
+        is_posted = bool(
+            (viewer is not None and w.creator_id == viewer.id)
+            or (viewer_actor_key is not None and w.guest_actor_id == viewer_actor_key)
+        )
+        can_delete = bool(is_posted or (viewer is not None and viewer.role == "admin"))
         status_val = "fulfilled" if w.status == "fulfilled" else "open"
         f_title = fulfilled_events.get(w.fulfilled_by_event_id) if w.fulfilled_by_event_id else None
 
@@ -129,8 +146,11 @@ async def _serialize_wishes(
                 preferredTiming=w.preferred_timing or "Flexible",
                 tags=tags_by_wish.get(w.id, []),
                 author=author_dto,
-                supporterIds=sup_list,
+                supporterIds=public_supporters,
                 supportCount=len(sup_list),
+                isBackedByMe=is_backed,
+                isPostedByMe=is_posted,
+                canDelete=can_delete,
                 status=status_val,  # type: ignore[arg-type]
                 fulfilledEventId=str(w.fulfilled_by_event_id) if w.fulfilled_by_event_id else None,
                 fulfilledEventTitle=f_title,
@@ -144,6 +164,7 @@ async def _serialize_wishes(
 async def list_wishes(
     niche: str | None = Query(default=None),
     areaSlug: str | None = Query(default=None),
+    x_pano_guest_id: str | None = Header(default=None),
     viewer: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[EventWishDTO]:
@@ -180,7 +201,8 @@ async def list_wishes(
         )
     ).scalars().all()
 
-    return await _serialize_wishes(db, list(rows))
+    viewer_actor_key = _resolve_explicit_actor_key(viewer, x_pano_guest_id)
+    return await _serialize_wishes(db, list(rows), viewer=viewer, viewer_actor_key=viewer_actor_key)
 
 
 @router.post("", response_model=EventWishDTO, status_code=status.HTTP_201_CREATED)
@@ -253,7 +275,7 @@ async def create_wish(
 
     await db.commit()
     await db.refresh(wish)
-    return (await _serialize_wishes(db, [wish]))[0]
+    return (await _serialize_wishes(db, [wish], viewer=viewer, viewer_actor_key=actor_key))[0]
 
 
 @router.post("/{wish_id}/support", response_model=EventWishDTO)
@@ -306,13 +328,12 @@ async def toggle_wish_support(
     wish.updated_at = now
     await db.commit()
     await db.refresh(wish)
-    return (await _serialize_wishes(db, [wish]))[0]
+    return (await _serialize_wishes(db, [wish], viewer=viewer, viewer_actor_key=actor_key))[0]
 
 
 @router.delete("/{wish_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_wish(
     wish_id: str,
-    request: Request,
     x_pano_guest_id: str | None = Header(default=None),
     viewer: User | None = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
@@ -326,12 +347,15 @@ async def delete_wish(
     if wish is None:
         raise AppError("Wish not found.", status_code=404, code="NOT_FOUND")
 
-    ip_hash = hash_client_ip(request)
-    actor_key = _resolve_actor_key(viewer, x_pano_guest_id, ip_hash)
+    explicit_actor_key = _resolve_explicit_actor_key(viewer, x_pano_guest_id)
     is_admin = bool(viewer and viewer.role == "admin")
     is_owner = (
         (viewer is not None and wish.creator_id == viewer.id)
-        or (wish.guest_actor_id is not None and wish.guest_actor_id == actor_key)
+        or (
+            explicit_actor_key is not None
+            and wish.guest_actor_id is not None
+            and wish.guest_actor_id == explicit_actor_key
+        )
     )
     if not (is_owner or is_admin):
         raise AppError(

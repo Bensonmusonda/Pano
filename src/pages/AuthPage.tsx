@@ -13,30 +13,45 @@ import { AppShell } from '../components/layout/AppShell';
 import { PageHeader } from '../components/layout/PageHeader';
 import { env } from '../config/env';
 import { PANO_ICONS } from '../lib/icons';
+import { getPasswordRuleChecks, validatePasswordStrength } from '../lib/password';
 import { useAuth } from '../state/AuthContext';
 
-type AuthMode = 'otp' | 'password';
-type OtpStep = 'email' | 'code' | 'displayName';
-type PasswordAction = 'login' | 'register';
+type AuthTab = 'signin' | 'create';
+type AuthSubStep = 'form' | 'otp-email' | 'otp-code' | 'display-name';
+
+interface AuthLocationState {
+  returnTo?: string;
+  tab?: AuthTab;
+}
+
+function isValidEmailFormat(raw: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.trim());
+}
 
 export const AuthPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { currentUser, returnTo, setReturnTo, setCurrentUser } = useAuth();
 
-  const stateReturnTo = (location.state as { returnTo?: string } | null)?.returnTo;
+  const locationState = location.state as AuthLocationState | null;
+  const stateReturnTo = locationState?.returnTo;
   const queryReturnTo = searchParams.get('returnTo');
   const destination = stateReturnTo || queryReturnTo || returnTo || '/';
 
-  const [mode, setMode] = useState<AuthMode>('otp');
-  const [otpStep, setOtpStep] = useState<OtpStep>('email');
-  const [passwordAction, setPasswordAction] = useState<PasswordAction>('login');
+  const requestedTab: AuthTab =
+    searchParams.get('tab') === 'create' || locationState?.tab === 'create'
+      ? 'create'
+      : 'signin';
+
+  const [activeTab, setActiveTab] = useState<AuthTab>(requestedTab);
+  const [subStep, setSubStep] = useState<AuthSubStep>('form');
 
   const [email, setEmail] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [displayName, setDisplayName] = useState('');
 
   const [isPending, setIsPending] = useState(false);
@@ -51,12 +66,18 @@ export const AuthPage: React.FC = () => {
   }, [stateReturnTo, queryReturnTo, setReturnTo]);
 
   useEffect(() => {
-    if (currentUser && otpStep !== 'displayName') {
+    if (subStep === 'form') {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab, subStep]);
+
+  useEffect(() => {
+    if (currentUser && subStep !== 'display-name') {
       const target = destination === '/auth' ? '/' : destination;
       setReturnTo(null);
       navigate(target, { replace: true });
     }
-  }, [currentUser, otpStep, destination, navigate, setReturnTo]);
+  }, [currentUser, subStep, destination, navigate, setReturnTo]);
 
   const finishAuth = () => {
     const target = destination === '/auth' ? '/' : destination;
@@ -66,23 +87,53 @@ export const AuthPage: React.FC = () => {
     navigate(target, { replace: true });
   };
 
-  const handleRequestOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const switchTab = (nextTab: AuthTab) => {
     setErrorMsg(null);
-    const trimmed = email.trim();
-    if (!trimmed.includes('@') || trimmed.length < 5) {
+    setActiveTab(nextTab);
+    setSubStep('form');
+    setShowPassword(false);
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextTab === 'create') {
+      nextParams.set('tab', 'create');
+    } else {
+      nextParams.delete('tab');
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const sendOtpForEmail = async (targetEmail: string) => {
+    setErrorMsg(null);
+    const trimmed = targetEmail.trim();
+    if (!isValidEmailFormat(trimmed)) {
       setErrorMsg('Enter a valid email address.');
       return;
     }
     setIsPending(true);
     try {
       await requestEmailOtp({ email: trimmed });
-      setOtpStep('code');
+      setEmail(trimmed);
+      setOtpCode('');
+      setSubStep('otp-code');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to send verification code.');
     } finally {
       setIsPending(false);
     }
+  };
+
+  const handleStartEmailCode = async () => {
+    setErrorMsg(null);
+    const trimmed = email.trim();
+    if (isValidEmailFormat(trimmed)) {
+      await sendOtpForEmail(trimmed);
+    } else {
+      setSubStep('otp-email');
+    }
+  };
+
+  const handleRequestOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await sendOtpForEmail(email);
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
@@ -92,13 +143,18 @@ export const AuthPage: React.FC = () => {
       setErrorMsg('Enter the 6-digit verification code.');
       return;
     }
+    const providedName = displayName.trim();
     setIsPending(true);
     try {
-      const res = await verifyEmailOtp({ email: email.trim(), code: otpCode.trim() });
+      const res = await verifyEmailOtp({
+        email: email.trim(),
+        code: otpCode.trim(),
+        displayName: providedName.length >= 2 ? providedName : undefined,
+      });
       setCurrentUser(res.user);
-      if (res.isNewUser) {
+      if (res.isNewUser && providedName.length < 2) {
         setDisplayName(res.user.displayName);
-        setOtpStep('displayName');
+        setSubStep('display-name');
       } else {
         finishAuth();
       }
@@ -129,33 +185,21 @@ export const AuthPage: React.FC = () => {
     }
   };
 
-  const handlePasswordSubmit = async (e: React.FormEvent) => {
+  const handleSignInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     const trimmedEmail = email.trim();
-    if (!trimmedEmail.includes('@')) {
+    if (!isValidEmailFormat(trimmedEmail)) {
       setErrorMsg('Enter a valid email address.');
       return;
     }
-    if (password.length < 6 && passwordAction === 'register') {
-      setErrorMsg('Password must be at least 6 characters.');
+    if (!password) {
+      setErrorMsg('Enter your password.');
       return;
     }
-    if (passwordAction === 'register' && displayName.trim().length < 2) {
-      setErrorMsg('Enter your display name (at least 2 characters).');
-      return;
-    }
-
     setIsPending(true);
     try {
-      const res =
-        passwordAction === 'register'
-          ? await registerWithPassword({
-              email: trimmedEmail,
-              password,
-              displayName: displayName.trim(),
-            })
-          : await loginWithPassword({ email: trimmedEmail, password });
+      const res = await loginWithPassword({ email: trimmedEmail, password });
       setCurrentUser(res.user);
       finishAuth();
     } catch (err) {
@@ -165,65 +209,400 @@ export const AuthPage: React.FC = () => {
     }
   };
 
-  const switchMode = (nextMode: AuthMode) => {
+  const handleCreateAccountSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     setErrorMsg(null);
-    setMode(nextMode);
-    if (nextMode === 'otp') {
-      setOtpStep('email');
+    const trimmedName = displayName.trim();
+    const trimmedEmail = email.trim();
+
+    if (trimmedName.length < 2) {
+      setErrorMsg('Enter your display name (at least 2 characters).');
+      return;
+    }
+    if (!isValidEmailFormat(trimmedEmail)) {
+      setErrorMsg('Enter a valid email address.');
+      return;
+    }
+    const passwordError = validatePasswordStrength(password, trimmedEmail);
+    if (passwordError) {
+      setErrorMsg(passwordError);
+      return;
+    }
+
+    setIsPending(true);
+    try {
+      const res = await registerWithPassword({
+        email: trimmedEmail,
+        password,
+        displayName: trimmedName,
+      });
+      setCurrentUser(res.user);
+      finishAuth();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to create account.');
+    } finally {
+      setIsPending(false);
     }
   };
+
+  const ruleChecks = getPasswordRuleChecks(password);
+
+  const pageTitle =
+    subStep === 'display-name'
+      ? 'Welcome'
+      : subStep === 'otp-code'
+        ? 'Verify email'
+        : activeTab === 'create'
+          ? 'Create account'
+          : 'Sign in';
+
+  const heading =
+    subStep === 'display-name'
+      ? 'Welcome to Pano'
+      : subStep === 'otp-code'
+        ? 'Check your email'
+        : subStep === 'otp-email'
+          ? activeTab === 'create'
+            ? 'Create account with email code'
+            : 'Sign in with email code'
+          : activeTab === 'create'
+            ? `Create your ${env.appName} account`
+            : `Sign in to ${env.appName}`;
+
+  const subtitle =
+    subStep === 'display-name'
+      ? 'Choose a short display name so Lusaka attendees know who is hosting.'
+      : subStep === 'otp-code'
+        ? `Enter the 6-digit code sent to ${email.trim()}.`
+        : subStep === 'otp-email'
+          ? 'We will email you a one-time 6-digit verification code — no password needed.'
+          : activeTab === 'create'
+            ? 'Join Lusaka hosts and attendees to publish gatherings and sync saved events.'
+            : 'Host Lusaka gatherings, manage your events, and keep your preferences synced.';
 
   return (
     <AppShell hideMobileNav>
       <div className="pano-scroll flex h-full flex-col overflow-y-auto bg-[var(--color-bg-canvas)]">
         <PageHeader
-          title="Sign in"
-          onBack={() => navigate('/')}
-          backAriaLabel="Back to Explore"
+          title={pageTitle}
+          onBack={() => {
+            if (subStep === 'otp-code') {
+              setErrorMsg(null);
+              setSubStep('otp-email');
+            } else if (subStep === 'otp-email') {
+              setErrorMsg(null);
+              setSubStep('form');
+            } else {
+              navigate('/');
+            }
+          }}
+          backAriaLabel={subStep === 'form' ? 'Back to Explore' : 'Back'}
           maxWidthClass="max-w-md"
         />
 
         <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-8 pb-16">
           <div className="space-y-6">
+            {/* Top Tabs: Sign in | Create account */}
+            {subStep === 'form' && (
+              <div
+                role="tablist"
+                aria-label="Account access"
+                className="grid grid-cols-2 gap-1 rounded-[var(--radius-md)] bg-[var(--color-bg-subtle)] p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'signin'}
+                  onClick={() => switchTab('signin')}
+                  className={`min-h-[48px] rounded-[var(--radius-sm)] text-[var(--text-body-sm-size)] font-semibold transition-colors ${
+                    activeTab === 'signin'
+                      ? 'bg-[var(--color-bg-surface)] text-[var(--color-text-primary)] shadow-[var(--shadow-sm)]'
+                      : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                  }`}
+                >
+                  Sign in
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'create'}
+                  onClick={() => switchTab('create')}
+                  className={`min-h-[48px] rounded-[var(--radius-sm)] text-[var(--text-body-sm-size)] font-semibold transition-colors ${
+                    activeTab === 'create'
+                      ? 'bg-[var(--color-bg-surface)] text-[var(--color-text-primary)] shadow-[var(--shadow-sm)]'
+                      : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+                  }`}
+                >
+                  Create account
+                </button>
+              </div>
+            )}
+
             <div className="space-y-1.5">
-              <h1 className="pano-h1 text-[var(--color-text-primary)]">
-                {otpStep === 'displayName'
-                  ? 'Welcome to Pano'
-                  : mode === 'otp'
-                    ? otpStep === 'code'
-                      ? 'Check your email'
-                      : `Sign in to ${env.appName}`
-                    : passwordAction === 'register'
-                      ? 'Create an account'
-                      : 'Sign in with password'}
-              </h1>
+              <h1 className="pano-h1 text-[var(--color-text-primary)]">{heading}</h1>
               <p className="m-0 text-[var(--text-body-sm-size)] text-[var(--color-text-secondary)]">
-                {otpStep === 'displayName'
-                  ? 'Choose a short display name so Lusaka attendees know who is hosting.'
-                  : mode === 'otp'
-                    ? otpStep === 'code'
-                      ? `Enter the 6-digit code sent to ${email.trim()}.`
-                      : 'Host Lusaka gatherings, manage your events, and keep your preferences synced.'
-                    : passwordAction === 'register'
-                      ? 'Create a password-based account for Lusaka events.'
-                      : 'Use your email and password to continue.'}
+                {subtitle}
               </p>
             </div>
 
-            {/* EMAIL OTP — STEP 1: EMAIL */}
-            {mode === 'otp' && otpStep === 'email' && (
-              <form onSubmit={handleRequestOtp} noValidate className="space-y-4">
+            {/* SIGN IN FORM */}
+            {subStep === 'form' && activeTab === 'signin' && (
+              <form onSubmit={handleSignInSubmit} noValidate className="space-y-4">
                 <div className="space-y-1.5">
                   <label
-                    htmlFor="auth-email"
+                    htmlFor="signin-email"
                     className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
                   >
                     Email address
                   </label>
                   <input
-                    id="auth-email"
+                    id="signin-email"
                     type="email"
                     autoComplete="email"
+                    value={email}
+                    onChange={(e) => {
+                      setErrorMsg(null);
+                      setEmail(e.target.value);
+                    }}
+                    placeholder="you@example.zm"
+                    className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] px-3.5 text-[var(--text-body-size)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="signin-password"
+                    className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
+                  >
+                    Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="signin-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => {
+                        setErrorMsg(null);
+                        setPassword(e.target.value);
+                      }}
+                      placeholder="Enter your password"
+                      className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] pl-3.5 pr-12 text-[var(--text-body-size)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-0 top-0 flex h-[48px] w-[48px] items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                    >
+                      <Icon
+                        icon={showPassword ? PANO_ICONS.eyeClosed : PANO_ICONS.eye}
+                        width={20}
+                        height={20}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                {errorMsg && (
+                  <p role="alert" className="pano-alert-error">
+                    {errorMsg}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="pano-btn-primary inline-flex min-h-[48px] w-full items-center justify-center rounded-[var(--radius-md)] px-5 text-[var(--text-body-sm-size)] font-semibold disabled:opacity-60"
+                >
+                  {isPending ? 'Signing in…' : 'Sign in'}
+                </button>
+
+                <div className="relative flex items-center py-1">
+                  <div className="h-[1px] flex-1 bg-[var(--color-border-divider)]" />
+                  <span className="px-3 text-[var(--text-caption-size)] font-medium text-[var(--color-text-muted)]">
+                    or
+                  </span>
+                  <div className="h-[1px] flex-1 bg-[var(--color-border-divider)]" />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => void handleStartEmailCode()}
+                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--color-bg-subtle)] px-5 text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-bg-muted)] transition-colors disabled:opacity-60"
+                >
+                  <Icon icon={PANO_ICONS.envelope} width={18} height={18} aria-hidden="true" />
+                  <span>Sign in with email code</span>
+                </button>
+              </form>
+            )}
+
+            {/* CREATE ACCOUNT FORM */}
+            {subStep === 'form' && activeTab === 'create' && (
+              <form onSubmit={handleCreateAccountSubmit} noValidate className="space-y-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="create-name"
+                    className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
+                  >
+                    Display name
+                  </label>
+                  <input
+                    id="create-name"
+                    type="text"
+                    autoComplete="name"
+                    maxLength={60}
+                    value={displayName}
+                    onChange={(e) => {
+                      setErrorMsg(null);
+                      setDisplayName(e.target.value);
+                    }}
+                    placeholder="e.g. Mutale Mwamba"
+                    className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] px-3.5 text-[var(--text-body-size)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="create-email"
+                    className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
+                  >
+                    Email address
+                  </label>
+                  <input
+                    id="create-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => {
+                      setErrorMsg(null);
+                      setEmail(e.target.value);
+                    }}
+                    placeholder="you@example.zm"
+                    className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] px-3.5 text-[var(--text-body-size)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label
+                    htmlFor="create-password"
+                    className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
+                  >
+                    Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="create-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(e) => {
+                        setErrorMsg(null);
+                        setPassword(e.target.value);
+                      }}
+                      placeholder="Create a password"
+                      className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] pl-3.5 pr-12 text-[var(--text-body-size)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-0 top-0 flex h-[48px] w-[48px] items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                    >
+                      <Icon
+                        icon={showPassword ? PANO_ICONS.eyeClosed : PANO_ICONS.eye}
+                        width={20}
+                        height={20}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+
+                  {/* Concise password requirements */}
+                  <ul
+                    aria-label="Password requirements"
+                    className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-1 p-0 pt-0.5 text-[var(--text-caption-size)]"
+                  >
+                    {(
+                      [
+                        { ok: ruleChecks.minLength, label: '8+ characters' },
+                        { ok: ruleChecks.hasUppercase, label: 'Uppercase (A–Z)' },
+                        { ok: ruleChecks.hasLowercase, label: 'Lowercase (a–z)' },
+                        { ok: ruleChecks.hasNumber, label: 'Number (0–9)' },
+                      ] as const
+                    ).map((rule) => (
+                      <li
+                        key={rule.label}
+                        className={`flex items-center gap-1.5 transition-colors ${
+                          rule.ok
+                            ? 'font-medium text-[var(--color-primary-text)]'
+                            : 'text-[var(--color-text-muted)]'
+                        }`}
+                      >
+                        <Icon
+                          icon={PANO_ICONS.check}
+                          width={14}
+                          height={14}
+                          aria-hidden="true"
+                          className={rule.ok ? 'opacity-100' : 'opacity-35'}
+                        />
+                        <span>{rule.label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {errorMsg && (
+                  <p role="alert" className="pano-alert-error">
+                    {errorMsg}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="pano-btn-primary inline-flex min-h-[48px] w-full items-center justify-center rounded-[var(--radius-md)] px-5 text-[var(--text-body-sm-size)] font-semibold disabled:opacity-60"
+                >
+                  {isPending ? 'Creating account…' : 'Create account'}
+                </button>
+
+                <div className="relative flex items-center py-1">
+                  <div className="h-[1px] flex-1 bg-[var(--color-border-divider)]" />
+                  <span className="px-3 text-[var(--text-caption-size)] font-medium text-[var(--color-text-muted)]">
+                    or
+                  </span>
+                  <div className="h-[1px] flex-1 bg-[var(--color-border-divider)]" />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => void handleStartEmailCode()}
+                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-[var(--radius-md)] bg-[var(--color-bg-subtle)] px-5 text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-bg-muted)] transition-colors disabled:opacity-60"
+                >
+                  <Icon icon={PANO_ICONS.envelope} width={18} height={18} aria-hidden="true" />
+                  <span>Create account with email code</span>
+                </button>
+              </form>
+            )}
+
+            {/* OTP STEP 1: SINGLE-FIELD EMAIL */}
+            {subStep === 'otp-email' && (
+              <form onSubmit={handleRequestOtpSubmit} noValidate className="space-y-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="auth-otp-email"
+                    className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
+                  >
+                    Email address
+                  </label>
+                  <input
+                    id="auth-otp-email"
+                    type="email"
+                    autoComplete="email"
+                    autoFocus
                     value={email}
                     onChange={(e) => {
                       setErrorMsg(null);
@@ -262,13 +641,24 @@ export const AuthPage: React.FC = () => {
                   disabled={isPending}
                   className="pano-btn-primary inline-flex min-h-[48px] w-full items-center justify-center rounded-[var(--radius-md)] px-5 text-[var(--text-body-sm-size)] font-semibold disabled:opacity-60"
                 >
-                  {isPending ? 'Sending code…' : 'Continue with email code'}
+                  {isPending ? 'Sending code…' : 'Send 6-digit code'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setSubStep('form');
+                  }}
+                  className="inline-flex min-h-[48px] w-full items-center justify-center rounded-[var(--radius-md)] text-[var(--text-body-sm-size)] font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)] transition-colors"
+                >
+                  {activeTab === 'create' ? 'Back to Create account' : 'Back to password sign-in'}
                 </button>
               </form>
             )}
 
-            {/* EMAIL OTP — STEP 2: 6-DIGIT CODE */}
-            {mode === 'otp' && otpStep === 'code' && (
+            {/* OTP STEP 2: 6-DIGIT CODE */}
+            {subStep === 'otp-code' && (
               <form onSubmit={handleVerifyOtp} noValidate className="space-y-4">
                 <div className="space-y-1.5">
                   <label
@@ -282,13 +672,14 @@ export const AuthPage: React.FC = () => {
                     type="text"
                     inputMode="numeric"
                     autoComplete="one-time-code"
+                    autoFocus
                     maxLength={6}
                     value={otpCode}
                     onChange={(e) => {
                       setErrorMsg(null);
                       setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
                     }}
-                    placeholder="123456"
+                    placeholder="000000"
                     className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] px-3.5 text-[var(--text-h3-size)] tracking-[0.25em] font-semibold text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] tabular-nums"
                   />
                 </div>
@@ -318,7 +709,7 @@ export const AuthPage: React.FC = () => {
                   onClick={() => {
                     setErrorMsg(null);
                     setOtpCode('');
-                    setOtpStep('email');
+                    setSubStep('otp-email');
                   }}
                   className="inline-flex min-h-[48px] w-full items-center justify-center rounded-[var(--radius-md)] text-[var(--text-body-sm-size)] font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)] transition-colors"
                 >
@@ -327,8 +718,8 @@ export const AuthPage: React.FC = () => {
               </form>
             )}
 
-            {/* EMAIL OTP — STEP 3: NEW USER DISPLAY NAME */}
-            {mode === 'otp' && otpStep === 'displayName' && (
+            {/* OTP STEP 3: QUICK DISPLAY NAME (+ SKIP) */}
+            {subStep === 'display-name' && (
               <form onSubmit={handleSaveNewUserDisplayName} noValidate className="space-y-4">
                 <div className="space-y-1.5">
                   <label
@@ -341,6 +732,7 @@ export const AuthPage: React.FC = () => {
                     id="auth-new-name"
                     type="text"
                     maxLength={60}
+                    autoFocus
                     value={displayName}
                     onChange={(e) => {
                       setErrorMsg(null);
@@ -364,141 +756,16 @@ export const AuthPage: React.FC = () => {
                 >
                   {isPending ? 'Saving…' : 'Continue'}
                 </button>
-              </form>
-            )}
 
-            {/* PASSWORD LOGIN / REGISTER */}
-            {mode === 'password' && (
-              <form onSubmit={handlePasswordSubmit} noValidate className="space-y-4">
-                <div className="grid grid-cols-2 gap-1 rounded-[var(--radius-md)] bg-[var(--color-bg-subtle)] p-1">
-                  <button
-                    type="button"
-                    aria-pressed={passwordAction === 'login'}
-                    onClick={() => {
-                      setErrorMsg(null);
-                      setPasswordAction('login');
-                    }}
-                    className={`min-h-[48px] rounded-[var(--radius-sm)] text-[var(--text-body-sm-size)] font-semibold transition-colors ${
-                      passwordAction === 'login'
-                        ? 'bg-[var(--color-bg-surface)] text-[var(--color-text-primary)] shadow-[var(--shadow-sm)]'
-                        : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-                    }`}
-                  >
-                    Sign in
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={passwordAction === 'register'}
-                    onClick={() => {
-                      setErrorMsg(null);
-                      setPasswordAction('register');
-                    }}
-                    className={`min-h-[48px] rounded-[var(--radius-sm)] text-[var(--text-body-sm-size)] font-semibold transition-colors ${
-                      passwordAction === 'register'
-                        ? 'bg-[var(--color-bg-surface)] text-[var(--color-text-primary)] shadow-[var(--shadow-sm)]'
-                        : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-                    }`}
-                  >
-                    Create account
-                  </button>
-                </div>
-
-                {passwordAction === 'register' && (
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="auth-pwd-name"
-                      className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
-                    >
-                      Display name
-                    </label>
-                    <input
-                      id="auth-pwd-name"
-                      type="text"
-                      maxLength={60}
-                      value={displayName}
-                      onChange={(e) => {
-                        setErrorMsg(null);
-                        setDisplayName(e.target.value);
-                      }}
-                      placeholder="e.g. Mutale Mwamba"
-                      className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] px-3.5 text-[var(--text-body-size)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
-                    />
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="auth-pwd-email"
-                    className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
-                  >
-                    Email address
-                  </label>
-                  <input
-                    id="auth-pwd-email"
-                    type="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => {
-                      setErrorMsg(null);
-                      setEmail(e.target.value);
-                    }}
-                    placeholder="you@example.zm"
-                    className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] px-3.5 text-[var(--text-body-size)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="auth-pwd-input"
-                    className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
-                  >
-                    Password
-                  </label>
-                  <input
-                    id="auth-pwd-input"
-                    type="password"
-                    autoComplete={passwordAction === 'register' ? 'new-password' : 'current-password'}
-                    value={password}
-                    onChange={(e) => {
-                      setErrorMsg(null);
-                      setPassword(e.target.value);
-                    }}
-                    placeholder="Minimum 6 characters"
-                    className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] px-3.5 text-[var(--text-body-size)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
-                  />
-                </div>
-
-                {errorMsg && (
-                  <p role="alert" className="pano-alert-error">
-                    {errorMsg}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={isPending}
-                  className="pano-btn-primary inline-flex min-h-[48px] w-full items-center justify-center rounded-[var(--radius-md)] px-5 text-[var(--text-body-sm-size)] font-semibold disabled:opacity-60"
-                >
-                  {isPending
-                    ? 'Please wait…'
-                    : passwordAction === 'register'
-                      ? 'Create account'
-                      : 'Sign in'}
-                </button>
-              </form>
-            )}
-
-            {/* Mode switcher link */}
-            {otpStep !== 'displayName' && (
-              <div className="border-t border-[var(--color-border-divider)] pt-4 text-center">
                 <button
                   type="button"
-                  onClick={() => switchMode(mode === 'otp' ? 'password' : 'otp')}
-                  className="inline-flex min-h-[48px] items-center justify-center rounded-[var(--radius-md)] px-4 text-[var(--text-body-sm-size)] font-medium text-[var(--color-primary-text)] hover:bg-[var(--color-bg-subtle)] transition-colors"
+                  disabled={isPending}
+                  onClick={finishAuth}
+                  className="inline-flex min-h-[48px] w-full items-center justify-center rounded-[var(--radius-md)] text-[var(--text-body-sm-size)] font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)] transition-colors"
                 >
-                  {mode === 'otp' ? 'Use password instead' : 'Use email code instead'}
+                  Skip for now
                 </button>
-              </div>
+              </form>
             )}
           </div>
         </main>

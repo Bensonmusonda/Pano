@@ -59,22 +59,40 @@ function buildUrl(path: string, query?: ApiRequestOptions['query']): string {
   return url.toString();
 }
 
+// In-memory session token fallback for browsers that block cross-site cookies (e.g. iOS Safari ITP).
+// Never persisted to localStorage or sessionStorage.
+let inMemorySessionToken: string | null = null;
+
+export function setSessionToken(token: string | null): void {
+  const cleaned = token?.trim() ?? '';
+  inMemorySessionToken = cleaned || null;
+}
+
+export function clearSessionToken(): void {
+  inMemorySessionToken = null;
+}
+
 export async function apiRequest<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
   const { body, query, headers, ...rest } = options;
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+  const mergedHeaders = new Headers(headers);
+  if (!isFormData && !mergedHeaders.has('Content-Type')) {
+    mergedHeaders.set('Content-Type', 'application/json');
+  }
+  const sentBearerToken = !mergedHeaders.has('Authorization') && Boolean(inMemorySessionToken);
+  if (sentBearerToken && inMemorySessionToken) {
+    mergedHeaders.set('Authorization', `Bearer ${inMemorySessionToken}`);
+  }
 
   let response: Response;
   try {
     response = await fetch(buildUrl(path, query), {
       credentials: 'include',
       ...rest,
-      headers: {
-        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-        ...headers,
-      },
+      headers: mergedHeaders,
       body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
     });
   } catch (err) {
@@ -86,6 +104,10 @@ export async function apiRequest<T>(
       0,
       'NETWORK_ERROR',
     );
+  }
+
+  if (response.status === 401 && sentBearerToken) {
+    clearSessionToken();
   }
 
   if (response.status === 204) {

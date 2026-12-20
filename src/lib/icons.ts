@@ -65,4 +65,7 @@ export const PANO_ICONS = {
   lightbulbOutline: 'basil:lightbulb-outline',
   lightbulbSolid: 'basil:lightbulb-solid',
   bullhorn: 'basil:bullhorn-outline',
+  eye: 'basil:eye-outline',
+  eyeClosed: 'basil:eye-closed-outline',
+  envelope: 'basil:envelope-outline',
 } as const;

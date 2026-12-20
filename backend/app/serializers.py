@@ -223,6 +223,7 @@ def serialize_event_summary(
         areaName=area_name,
         landmarkHint=landmark_hint,
         flyerUrl=event.cover_url,
+        thumbUrl=event.thumb_url or event.cover_url,
         posterTone=tone,  # type: ignore[arg-type]
         tags=tags,
         status=_map_event_status(event.status),  # type: ignore[arg-type]

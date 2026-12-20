@@ -27,13 +27,14 @@ export const EventCard: React.FC<EventCardProps> = ({
 }) => {
   const navigate = useNavigate();
   const { isEventSaved, toggleSavedEvent } = useSaved();
-  const [imgFailed, setImgFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
 
   const saved = isEventSaved(event.id);
   const distanceLabel = formatDistanceKm(event.distanceKm);
   const isCancelled = event.status === 'cancelled';
   const visibleTags = event.tags.slice(0, 2);
-  const showImage = Boolean(event.flyerUrl && !imgFailed);
+  const cardImageUrl = event.thumbUrl || event.flyerUrl;
+  const showImage = Boolean(cardImageUrl && failedUrl !== cardImageUrl);
   const dateBadge = formatEventDateBadge(event.startsAt, event.timezone);
 
   const handleRowClick = () => {
@@ -119,10 +120,10 @@ export const EventCard: React.FC<EventCardProps> = ({
       <div className="flex shrink-0 items-center gap-1 pt-0.5">
         {showImage ? (
           <img
-            src={event.flyerUrl!}
+            src={cardImageUrl!}
             alt=""
             loading="lazy"
-            onError={() => setImgFailed(true)}
+            onError={() => setFailedUrl(cardImageUrl ?? null)}
             className="h-[var(--event-thumb-size)] w-[var(--event-thumb-size)] rounded-[var(--radius-md)] object-cover"
           />
         ) : (

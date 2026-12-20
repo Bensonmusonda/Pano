@@ -90,7 +90,7 @@ export const SavedPage: React.FC = () => {
   });
 
   const supportMutation = useMutation({
-    mutationFn: (wishId: string) => toggleWishSupport(wishId, actorId),
+    mutationFn: (wishId: string) => toggleWishSupport(wishId),
     onMutate: async (wishId) => {
       await queryClient.cancelQueries({ queryKey: ['wishes', activeNicheSlug] });
       const previous = queryClient.getQueryData<EventWish[]>(['wishes', activeNicheSlug]);
@@ -99,9 +99,10 @@ export const SavedPage: React.FC = () => {
           ['wishes', activeNicheSlug],
           previous.map((w) => {
             if (w.id !== wishId) return w;
-            const backed = w.supporterIds.includes(actorId);
+            const backed = w.isBackedByMe ?? w.supporterIds.includes(actorId);
             return {
               ...w,
+              isBackedByMe: !backed,
               supporterIds: backed
                 ? w.supporterIds.filter((id) => id !== actorId)
                 : [...w.supporterIds, actorId],
@@ -124,7 +125,7 @@ export const SavedPage: React.FC = () => {
   });
 
   const deleteWishMutation = useMutation({
-    mutationFn: (wishId: string) => deleteWish(wishId, actorId),
+    mutationFn: (wishId: string) => deleteWish(wishId),
     onSuccess: () => {
       setWishToDelete(null);
       void queryClient.invalidateQueries({ queryKey: ['wishes'] });
@@ -162,8 +163,10 @@ export const SavedPage: React.FC = () => {
   const filteredWishes = useMemo(() => {
     let list = allWishes.filter((w) => {
       if (wishAreaSlug !== 'all' && w.areaSlug !== wishAreaSlug) return false;
-      if (wishScope === 'backed' && !w.supporterIds.includes(actorId)) return false;
-      if (wishScope === 'mine' && w.author.id !== actorId) return false;
+      const isBacked = w.isBackedByMe ?? w.supporterIds.includes(actorId);
+      const isPosted = w.isPostedByMe ?? w.author.id === actorId;
+      if (wishScope === 'backed' && !isBacked) return false;
+      if (wishScope === 'mine' && !isPosted) return false;
       return true;
     });
 
@@ -540,10 +543,13 @@ export const SavedPage: React.FC = () => {
               ) : (
                 <div role="list" className="-mx-4 border-t border-[var(--color-border-divider)]">
                   {filteredWishes.map((wish) => {
-                    const backed = wish.supporterIds.includes(actorId);
+                    const backed = wish.isBackedByMe ?? wish.supporterIds.includes(actorId);
                     const canDelete =
-                      wish.author.id === actorId || currentUser?.role === 'admin';
+                      wish.canDelete ??
+                      (wish.author.id === actorId || currentUser?.role === 'admin');
                     const isFulfilled = wish.status === 'fulfilled';
+                    const isGuestAuthor =
+                      wish.author.id === 'guest' || wish.author.id === 'guest-local';
 
                     return (
                       <article
@@ -599,7 +605,7 @@ export const SavedPage: React.FC = () => {
                         {/* Author attribution */}
                         <p className="m-0 text-[var(--text-caption-size)] text-[var(--color-text-muted)]">
                           Proposed by{' '}
-                          {wish.author.id !== 'guest-local' ? (
+                          {!isGuestAuthor ? (
                             <Link
                               to={`/users/${wish.author.id}`}
                               className="font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] no-underline hover:underline underline-offset-2"

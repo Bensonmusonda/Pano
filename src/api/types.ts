@@ -101,6 +101,7 @@ export interface EventSummary {
   areaName: string;
   landmarkHint: string;
   flyerUrl: string | null;
+  thumbUrl?: string | null;
   posterTone: PosterTone;
   tags: Tag[];
   status: EventStatus;
@@ -154,6 +155,7 @@ export interface CreateEventPayload {
   landmarkHint: string;
   tagSlugs: string[];
   flyerUrl?: string | null;
+  thumbUrl?: string | null;
   posterTone?: PosterTone;
   seededSourceNote?: string | null;
   fulfilledWishId?: string | null;
@@ -170,6 +172,7 @@ export interface SearchVenuesParams {
 
 export interface MediaUploadResult {
   url: string;
+  thumbUrl?: string | null;
   sizeBytes: number;
   width: number;
   height: number;
@@ -199,6 +202,7 @@ export interface SafetyReport {
 export interface AuthResponse {
   user: UserProfile;
   isNewUser?: boolean;
+  sessionToken?: string | null;
 }
 
 export type WishStatus = 'open' | 'fulfilled';
@@ -215,6 +219,9 @@ export interface EventWish {
   author: UserSummary;
   supporterIds: string[];
   supportCount: number;
+  isBackedByMe?: boolean;
+  isPostedByMe?: boolean;
+  canDelete?: boolean;
   status: WishStatus;
   fulfilledEventId: string | null;
   fulfilledEventTitle: string | null;

@@ -1,7 +1,15 @@
 from datetime import datetime
+import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+
+_COMMON_WEAK_PASSWORD_SUBSTRINGS = (
+    "password",
+    "12345678",
+    "qwerty123",
+    "pano1234",
+)
 
 
 DatePreset = Literal["upcoming", "today", "this_weekend", "custom"]
@@ -105,6 +113,7 @@ class EventSummaryDTO(BaseModel):
     areaName: str
     landmarkHint: str
     flyerUrl: str | None = None
+    thumbUrl: str | None = None
     posterTone: PosterTone = "eucalyptus"
     tags: list[TagDTO] = Field(default_factory=list)
     status: EventStatus
@@ -143,6 +152,7 @@ class CreateEventPayload(BaseModel):
     landmarkHint: str = Field(..., min_length=3, max_length=240)
     tagSlugs: list[str] = Field(default_factory=list)
     flyerUrl: str | None = None
+    thumbUrl: str | None = None
     posterTone: PosterTone | None = "eucalyptus"
     seededSourceNote: str | None = Field(default=None, max_length=200)
     fulfilledWishId: str | None = None
@@ -163,6 +173,7 @@ class UpdateEventPayload(BaseModel):
     landmarkHint: str | None = Field(default=None, min_length=3, max_length=240)
     tagSlugs: list[str] | None = None
     flyerUrl: str | None = None
+    thumbUrl: str | None = None
     posterTone: PosterTone | None = None
     seededSourceNote: str | None = Field(default=None, max_length=200)
 
@@ -173,6 +184,7 @@ class CancelEventPayload(BaseModel):
 
 class MediaUploadResultDTO(BaseModel):
     url: str
+    thumbUrl: str | None = None
     sizeBytes: int
     width: int
     height: int
@@ -191,8 +203,31 @@ class OtpVerifyPayload(BaseModel):
 
 class RegisterPasswordPayload(BaseModel):
     email: EmailStr
-    password: str = Field(..., min_length=6, max_length=128)
+    password: str = Field(..., min_length=8, max_length=128)
     displayName: str = Field(..., min_length=2, max_length=60)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, value: str) -> str:
+        if not re.search(r"[A-Z]", value):
+            raise ValueError("Password must include at least one uppercase letter.")
+        if not re.search(r"[a-z]", value):
+            raise ValueError("Password must include at least one lowercase letter.")
+        if not re.search(r"[0-9]", value):
+            raise ValueError("Password must include at least one number.")
+        lower = value.lower()
+        if any(weak in lower for weak in _COMMON_WEAK_PASSWORD_SUBSTRINGS):
+            raise ValueError("Choose a less predictable password.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_password_not_matching_email(self) -> "RegisterPasswordPayload":
+        email_str = str(self.email).strip().lower()
+        local_part = email_str.split("@", 1)[0]
+        lower_pw = self.password.lower()
+        if email_str in lower_pw or (len(local_part) >= 3 and local_part in lower_pw):
+            raise ValueError("Password cannot contain your email address.")
+        return self
 
 
 class LoginPasswordPayload(BaseModel):
@@ -203,6 +238,7 @@ class LoginPasswordPayload(BaseModel):
 class AuthResponseDTO(BaseModel):
     user: UserProfileDTO
     isNewUser: bool | None = None
+    sessionToken: str | None = None
 
 
 class UpdateCurrentUserPayload(BaseModel):
@@ -299,6 +335,9 @@ class EventWishDTO(BaseModel):
     author: UserSummaryDTO
     supporterIds: list[str]
     supportCount: int
+    isBackedByMe: bool = False
+    isPostedByMe: bool = False
+    canDelete: bool = False
     status: WishStatus
     fulfilledEventId: str | None = None
     fulfilledEventTitle: str | None = None

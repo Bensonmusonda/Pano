@@ -38,6 +38,7 @@ interface CreateEventDraft {
   landmarkHint: string;
   location: Coordinates;
   flyerUrl: string | null;
+  thumbUrl: string | null;
   compressedKb: number | null;
   posterTone: PosterTone;
   fulfilledWishId: string | null;
@@ -78,6 +79,7 @@ function createInitialDraft(): CreateEventDraft {
     landmarkHint: '',
     location: { ...env.mapDefaultCenter },
     flyerUrl: null,
+    thumbUrl: null,
     compressedKb: null,
     posterTone: 'clay',
     fulfilledWishId: null,
@@ -176,7 +178,7 @@ export const CreateEventPage: React.FC = () => {
       try {
         window.sessionStorage.setItem(
           DRAFT_STORAGE_KEY,
-          JSON.stringify({ ...draft, flyerUrl: null }),
+          JSON.stringify({ ...draft, flyerUrl: null, thumbUrl: null }),
         );
       } catch {
         // Ignore storage failures
@@ -222,6 +224,7 @@ export const CreateEventPage: React.FC = () => {
         landmarkHint: draft.landmarkHint.trim(),
         tagSlugs: draft.tagSlugs,
         flyerUrl: draft.flyerUrl,
+        thumbUrl: draft.thumbUrl,
         posterTone: draft.posterTone,
         fulfilledWishId: draft.fulfilledWishId,
       });
@@ -733,8 +736,16 @@ export const CreateEventPage: React.FC = () => {
                 <FlyerUploader
                   flyerUrl={draft.flyerUrl}
                   compressedKb={draft.compressedKb}
-                  onUploaded={(url, sizeKb) => updateDraft({ flyerUrl: url, compressedKb: sizeKb })}
-                  onRemove={() => updateDraft({ flyerUrl: null, compressedKb: null })}
+                  onUploaded={(url, sizeKb, thumbUrl) =>
+                    updateDraft({
+                      flyerUrl: url,
+                      thumbUrl: thumbUrl ?? null,
+                      compressedKb: sizeKb,
+                    })
+                  }
+                  onRemove={() =>
+                    updateDraft({ flyerUrl: null, thumbUrl: null, compressedKb: null })
+                  }
                 />
               </section>
 

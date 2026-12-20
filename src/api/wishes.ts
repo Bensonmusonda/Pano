@@ -21,7 +21,9 @@ function readOrCreateGuestActorId(explicitId?: string): string {
 
 export async function listWishes(params: ListWishesParams = {}): Promise<EventWish[]> {
   if (isMockMode()) return (await getMockHandlers()).listWishes(params);
+  const guestId = readOrCreateGuestActorId();
   return apiRequest<EventWish[]>('/wishes', {
+    headers: { 'X-Pano-Guest-Id': guestId },
     query: {
       niche: params.niche,
       areaSlug: params.areaSlug,

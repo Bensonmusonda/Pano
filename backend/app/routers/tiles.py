@@ -38,6 +38,29 @@ def _iter_file_slice(path: Path, start: int, length: int, chunk_size: int = 6553
             yield chunk
 
 
+def _parse_byte_range(range_header: str, total_size: int) -> tuple[int, int] | None:
+    if total_size <= 0:
+        return None
+    match = _RANGE_RE.match(range_header.strip())
+    if not match:
+        return None
+    start_s, end_s = match.groups()
+    if start_s == "" and end_s == "":
+        return None
+    if start_s == "":
+        suffix_len = int(end_s)
+        if suffix_len <= 0:
+            return None
+        start = max(0, total_size - suffix_len)
+        end = total_size - 1
+    else:
+        start = int(start_s)
+        end = int(end_s) if end_s != "" else total_size - 1
+    if start >= total_size or start > end:
+        return None
+    return start, min(end, total_size - 1)
+
+
 @router.api_route("/tiles/{filename}", methods=["GET", "HEAD"])
 async def serve_pmtiles_range(filename: str, request: Request) -> Response:
     path = _resolve_tile_file(filename)
@@ -70,35 +93,14 @@ async def serve_pmtiles_range(filename: str, request: Request) -> Response:
             media_type="application/vnd.pmtiles",
         )
 
-    match = _RANGE_RE.match(range_header.strip())
-    if not match:
+    parsed_range = _parse_byte_range(range_header, total_size)
+    if parsed_range is None:
         return Response(
             status_code=416,
             headers={**base_headers, "Content-Range": f"bytes */{total_size}"},
         )
 
-    start_s, end_s = match.groups()
-    if start_s == "" and end_s == "":
-        return Response(
-            status_code=416,
-            headers={**base_headers, "Content-Range": f"bytes */{total_size}"},
-        )
-
-    if start_s == "":
-        suffix_len = int(end_s)
-        start = max(0, total_size - suffix_len)
-        end = total_size - 1
-    else:
-        start = int(start_s)
-        end = int(end_s) if end_s != "" else total_size - 1
-
-    if start >= total_size or start > end:
-        return Response(
-            status_code=416,
-            headers={**base_headers, "Content-Range": f"bytes */{total_size}"},
-        )
-
-    end = min(end, total_size - 1)
+    start, end = parsed_range
     content_length = end - start + 1
     headers = {
         **base_headers,
@@ -129,21 +131,32 @@ async def _serve_s3_tile(
         "Access-Control-Expose-Headers": _EXPOSE_HEADERS,
     }
 
-    if request.method == "HEAD" and not range_header:
+    if request.method == "HEAD":
         meta = await storage.head_object(key)
+        total_size = int(meta.get("ContentLength", 0))
+        if meta.get("ETag"):
+            base_headers["ETag"] = str(meta["ETag"])
+        if not range_header:
+            headers = {**base_headers, "Content-Length": str(total_size)}
+            return Response(status_code=200, headers=headers, media_type="application/vnd.pmtiles")
+        parsed_range = _parse_byte_range(range_header, total_size)
+        if parsed_range is None:
+            return Response(
+                status_code=416,
+                headers={**base_headers, "Content-Range": f"bytes */{total_size}"},
+            )
+        start, end = parsed_range
         headers = {
             **base_headers,
-            "Content-Length": str(meta.get("ContentLength", 0)),
+            "Content-Range": f"bytes {start}-{end}/{total_size}",
+            "Content-Length": str(end - start + 1),
         }
-        if meta.get("ETag"):
-            headers["ETag"] = str(meta["ETag"])
-        return Response(status_code=200, headers=headers, media_type="application/vnd.pmtiles")
+        return Response(status_code=206, headers=headers, media_type="application/vnd.pmtiles")
 
-    obj = await storage.get_object(key, range_header=range_header)
-    headers = {
-        **base_headers,
-        "Content-Length": str(obj["content_length"]),
-    }
+    obj = await storage.open_object_stream(key, range_header=range_header)
+    headers = dict(base_headers)
+    if obj.get("content_length") is not None:
+        headers["Content-Length"] = str(obj["content_length"])
     if obj.get("etag"):
         headers["ETag"] = str(obj["etag"])
     if obj.get("content_range"):
@@ -152,11 +165,8 @@ async def _serve_s3_tile(
     else:
         status_code = 200
 
-    if request.method == "HEAD":
-        return Response(status_code=status_code, headers=headers, media_type="application/vnd.pmtiles")
-
-    return Response(
-        content=obj["body"],
+    return StreamingResponse(
+        obj["stream"],
         status_code=status_code,
         headers=headers,
         media_type="application/vnd.pmtiles",
@@ -173,19 +183,31 @@ async def serve_private_s3_media(object_key: str, request: Request) -> Response:
     if not isinstance(storage, S3StorageBackend):
         raise AppError("Media file not found.", status_code=404, code="NOT_FOUND")
 
-    obj = await storage.get_object(clean_key)
+    if request.method == "HEAD":
+        meta = await storage.head_object(clean_key)
+        headers = {
+            "Content-Length": str(meta.get("ContentLength", 0)),
+            "Cache-Control": "public, max-age=31536000, immutable",
+        }
+        if meta.get("ETag"):
+            headers["ETag"] = str(meta["ETag"])
+        return Response(
+            status_code=200,
+            headers=headers,
+            media_type=meta.get("ContentType") or "application/octet-stream",
+        )
+
+    obj = await storage.open_object_stream(clean_key)
     headers = {
-        "Content-Length": str(obj["content_length"]),
         "Cache-Control": "public, max-age=31536000, immutable",
     }
+    if obj.get("content_length") is not None:
+        headers["Content-Length"] = str(obj["content_length"])
     if obj.get("etag"):
         headers["ETag"] = str(obj["etag"])
 
-    if request.method == "HEAD":
-        return Response(status_code=200, headers=headers, media_type=obj["content_type"])
-
-    return Response(
-        content=obj["body"],
+    return StreamingResponse(
+        obj["stream"],
         status_code=200,
         headers=headers,
         media_type=obj["content_type"],

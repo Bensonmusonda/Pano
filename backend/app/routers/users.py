@@ -48,7 +48,6 @@ async def update_me(
     if "bio" in fields_set:
         user.bio = (payload.bio or "").strip()
     if "avatarUrl" in fields_set:
-        user.avatarUrl if False else None  # keep mypy/ide quiet
         user.avatar_url = payload.avatarUrl
     if "themePreference" in fields_set and payload.themePreference is not None:
         user.theme_preference = payload.themePreference

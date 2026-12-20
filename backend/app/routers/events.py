@@ -13,6 +13,7 @@ from app.models import (
     Area,
     Event,
     EventTag,
+    MediaAsset,
     Niche,
     SearchLog,
     Tag,
@@ -187,6 +188,26 @@ async def _resolve_niche_area_venue(
         ).scalar_one_or_none()
 
     return niche, venue, area
+
+
+async def resolve_event_thumb_url(
+    db: AsyncSession,
+    flyer_url: str | None,
+    explicit_thumb_url: str | None = None,
+) -> str | None:
+    if explicit_thumb_url:
+        return explicit_thumb_url
+    if not flyer_url:
+        return None
+    matched = (
+        await db.execute(
+            select(MediaAsset.thumb_url)
+            .where(MediaAsset.cover_url == flyer_url)
+            .order_by(MediaAsset.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    return matched or flyer_url
 
 
 async def _fetch_and_serialize_detail(
@@ -532,6 +553,7 @@ async def create_event(
         except ValueError:
             wish_to_fulfil = None
 
+    resolved_thumb_url = await resolve_event_thumb_url(db, payload.flyerUrl, payload.thumbUrl)
     approx = compute_approx_coords(payload.location, f"{user.id}:{payload.title}")
     event = Event(
         organizer_id=user.id,
@@ -549,7 +571,7 @@ async def create_event(
         area_name_override=(payload.areaName or (area.name if area else "Lusaka")).strip(),
         landmark_hint=payload.landmarkHint.strip(),
         cover_url=payload.flyerUrl,
-        thumb_url=payload.flyerUrl,
+        thumb_url=resolved_thumb_url,
         poster_tone=payload.posterTone or "eucalyptus",
         status="published",
         source="user",
@@ -633,9 +655,11 @@ async def update_event(
         event.area_name_override = payload.areaName.strip()
     if "landmarkHint" in fields and payload.landmarkHint is not None:
         event.landmark_hint = payload.landmarkHint.strip()
-    if "flyerUrl" in fields:
-        event.cover_url = payload.flyerUrl
-        event.thumb_url = payload.flyerUrl
+    if "flyerUrl" in fields or "thumbUrl" in fields:
+        next_flyer = payload.flyerUrl if "flyerUrl" in fields else event.cover_url
+        next_explicit_thumb = payload.thumbUrl if "thumbUrl" in fields else None
+        event.cover_url = next_flyer
+        event.thumb_url = await resolve_event_thumb_url(db, next_flyer, next_explicit_thumb)
     if "posterTone" in fields and payload.posterTone is not None:
         event.poster_tone = payload.posterTone
 

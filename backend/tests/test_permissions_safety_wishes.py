@@ -103,10 +103,11 @@ async def test_owner_permissions_admin_rbac_auto_quarantine_blocks_and_wishes(
     host_email = f"host-{uuid.uuid4().hex[:8]}@pano.zm"
     other_email = f"other-{uuid.uuid4().hex[:8]}@pano.zm"
 
-    await client.post(
+    host_reg = await client.post(
         "/api/v1/auth/register",
-        json={"email": host_email, "password": "password123", "displayName": "Host A"},
+        json={"email": host_email, "password": "PanoTest123", "displayName": "Host A"},
     )
+    assert host_reg.status_code == 200
 
     # Create a guest wish first, confirm ~110m 3-decimal coordinate snapping in DB, then fulfil it!
     wish_res = await client.post(
@@ -167,10 +168,11 @@ async def test_owner_permissions_admin_rbac_auto_quarantine_blocks_and_wishes(
 
     # Switch to User B: editing/cancelling/deleting Host A's event returns 403; /admin returns 403
     await client.post("/api/v1/auth/logout")
-    await client.post(
+    other_reg = await client.post(
         "/api/v1/auth/register",
-        json={"email": other_email, "password": "password123", "displayName": "Member B"},
+        json={"email": other_email, "password": "PanoTest123", "displayName": "Member B"},
     )
+    assert other_reg.status_code == 200
     assert (await client.patch(f"/api/v1/events/{evt_id}", json={"title": "Hijack"})).status_code == 403
     assert (await client.post(f"/api/v1/events/{evt_id}/cancel", json={})).status_code == 403
     assert (await client.delete(f"/api/v1/events/{evt_id}")).status_code == 403
@@ -194,14 +196,15 @@ async def test_owner_permissions_admin_rbac_auto_quarantine_blocks_and_wishes(
 
     for i in range(2):
         await client.post("/api/v1/auth/logout")
-        await client.post(
+        rep_reg = await client.post(
             "/api/v1/auth/register",
             json={
                 "email": f"rep-{i}-{uuid.uuid4().hex[:6]}@pano.zm",
-                "password": "password123",
+                "password": "PanoTest123",
                 "displayName": f"Reporter {i}",
             },
         )
+        assert rep_reg.status_code == 200
         rr = await client.post(
             "/api/v1/reports",
             json={"targetType": "event", "targetId": evt_id, "reason": "Duplicate or fake event"},
@@ -242,10 +245,11 @@ async def test_owner_permissions_admin_rbac_auto_quarantine_blocks_and_wishes(
 
     # Owner cancel -> hidden from browse, detail still returns status="cancelled"
     await client.post("/api/v1/auth/logout")
-    await client.post(
+    login_res = await client.post(
         "/api/v1/auth/login",
-        json={"email": host_email, "password": "password123"},
+        json={"email": host_email, "password": "PanoTest123"},
     )
+    assert login_res.status_code == 200
     cancel_res = await client.post(
         f"/api/v1/events/{evt_id}/cancel",
         json={"reason": "Moved to next Saturday due to rain."},
@@ -260,3 +264,157 @@ async def test_owner_permissions_admin_rbac_auto_quarantine_blocks_and_wishes(
     del_res = await client.delete(f"/api/v1/events/{evt_id}")
     assert del_res.status_code == 204
     assert (await client.get(f"/api/v1/events/{evt_id}")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_register_password_strength_policy(client: httpx.AsyncClient) -> None:
+    email = f"lusakauser-{uuid.uuid4().hex[:6]}@pano.zm"
+    local_part = email.split("@", 1)[0]
+
+    weak_passwords = [
+        "short",
+        "password123",
+        "Password123",
+        "alllowercase1",
+        "ALLUPPERCASE1",
+        "NoDigitsHere",
+        "Qwerty123",
+        "Pano1234",
+        f"{local_part.capitalize()}99",
+    ]
+
+    for weak in weak_passwords:
+        res = await client.post(
+            "/api/v1/auth/register",
+            json={"email": email, "password": weak, "displayName": "Policy Tester"},
+        )
+        assert res.status_code == 422, f"Expected 422 for weak password {weak!r}, got {res.status_code}"
+
+    strong_res = await client.post(
+        "/api/v1/auth/register",
+        json={"email": email, "password": "PanoLusaka1", "displayName": "Policy Tester"},
+    )
+    assert strong_res.status_code == 200, strong_res.text
+    await client.post("/api/v1/auth/logout")
+
+
+@pytest.mark.asyncio
+async def test_password_register_never_grants_admin_and_bearer_fallback_works(
+    client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.config import get_settings
+
+    admin_candidate = f"admin-check-{uuid.uuid4().hex[:6]}@pano.zm"
+    monkeypatch.setenv("ADMIN_EMAILS", f"admin@pano.zm,{admin_candidate}")
+    get_settings.cache_clear()
+    try:
+        reg = await client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": admin_candidate,
+                "password": "PanoLusaka1",
+                "displayName": "Unverified Admin",
+            },
+        )
+        assert reg.status_code == 200, reg.text
+        reg_body = reg.json()
+        # Password registration never verifies email ownership, so role must stay member
+        assert reg_body["user"]["role"] == "member"
+        token = reg_body.get("sessionToken")
+        assert isinstance(token, str) and len(token) >= 20
+
+        # Bearer token works even when cookies are absent (iOS Safari / cross-site fallback)
+        client.cookies.clear()
+        me_no_auth = await client.get("/api/v1/me")
+        assert me_no_auth.status_code == 200
+        assert me_no_auth.json() is None
+
+        me_bearer = await client.get(
+            "/api/v1/me",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert me_bearer.status_code == 200
+        assert me_bearer.json()["email"] == admin_candidate
+
+        # Verified email OTP promotes the allowlisted admin
+        otp_req = await client.post("/api/v1/auth/otp/request", json={"email": admin_candidate})
+        assert otp_req.status_code == 200
+        code = re.search(r"(\d{6})", otp_req.json()["demoHint"]).group(1)  # type: ignore[union-attr]
+        verified = await client.post(
+            "/api/v1/auth/otp/verify",
+            json={"email": admin_candidate, "code": code},
+        )
+        assert verified.status_code == 200
+        assert verified.json()["user"]["role"] == "admin"
+        assert isinstance(verified.json().get("sessionToken"), str)
+        await client.post("/api/v1/auth/logout")
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_guest_wish_hides_private_ids_and_blocks_spoofed_deletion(
+    client: httpx.AsyncClient,
+) -> None:
+    await client.post("/api/v1/auth/logout")
+    client.cookies.clear()
+
+    secret_guest_id = f"guest-secret-{uuid.uuid4().hex}"
+    create_res = await client.post(
+        "/api/v1/wishes",
+        headers={"X-Pano-Guest-Id": secret_guest_id},
+        json={
+            "title": "Woodlands weekend vinyl listening circle",
+            "details": "Acoustic evening session for Lusaka collectors.",
+            "areaSlug": "woodlands",
+            "areaName": "Woodlands",
+            "preferredTiming": "Saturday evenings",
+            "tagSlugs": [],
+            "guestName": "Mwamba",
+        },
+    )
+    assert create_res.status_code == 201, create_res.text
+    created = create_res.json()
+    wish_id = created["id"]
+    assert created["author"]["id"] == "guest"
+    assert secret_guest_id not in created["supporterIds"]
+    assert created["isBackedByMe"] is True
+    assert created["isPostedByMe"] is True
+    assert created["canDelete"] is True
+
+    # Other anonymous viewer sees sanitized public payload without delete/owner flags
+    public_list = await client.get("/api/v1/wishes")
+    assert public_list.status_code == 200
+    public_item = next(w for w in public_list.json() if w["id"] == wish_id)
+    assert public_item["author"]["id"] == "guest"
+    assert secret_guest_id not in public_item["supporterIds"]
+    assert public_item["isBackedByMe"] is False
+    assert public_item["isPostedByMe"] is False
+    assert public_item["canDelete"] is False
+
+    # Original guest receives viewer-scoped flags when sending X-Pano-Guest-Id
+    owner_list = await client.get(
+        "/api/v1/wishes",
+        headers={"X-Pano-Guest-Id": secret_guest_id},
+    )
+    owner_item = next(w for w in owner_list.json() if w["id"] == wish_id)
+    assert owner_item["isBackedByMe"] is True
+    assert owner_item["isPostedByMe"] is True
+    assert owner_item["canDelete"] is True
+
+    # Spoofed public author ID or different guest cannot delete
+    spoof_del = await client.delete(
+        f"/api/v1/wishes/{wish_id}",
+        headers={"X-Pano-Guest-Id": "guest"},
+    )
+    assert spoof_del.status_code == 403
+    no_header_del = await client.delete(f"/api/v1/wishes/{wish_id}")
+    assert no_header_del.status_code == 403
+
+    # Original guest can delete
+    ok_del = await client.delete(
+        f"/api/v1/wishes/{wish_id}",
+        headers={"X-Pano-Guest-Id": secret_guest_id},
+    )
+    assert ok_del.status_code == 204

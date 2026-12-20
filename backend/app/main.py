@@ -1,11 +1,12 @@
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
-from app.errors import register_exception_handlers
+from app.errors import AppError, register_exception_handlers
 from app.routers import (
     admin,
     auth,
@@ -18,17 +19,31 @@ from app.routers import (
     venues,
     wishes,
 )
+from app.security import verify_cookie_csrf_origin
 
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    is_prod = settings.env.strip().lower() == "production"
 
     app = FastAPI(
         title="Pano API — Local Events Map Platform (Lusaka)",
         version="0.1.0",
-        docs_url="/api/docs",
-        openapi_url="/api/openapi.json",
+        docs_url=None if is_prod else "/api/docs",
+        redoc_url=None if is_prod else "/api/redoc",
+        openapi_url=None if is_prod else "/api/openapi.json",
     )
+
+    @app.middleware("http")
+    async def cookie_csrf_middleware(request: Request, call_next):
+        try:
+            verify_cookie_csrf_origin(request)
+        except AppError as exc:
+            return JSONResponse(
+                status_code=exc.status_code,
+                content={"error": {"code": exc.code, "message": exc.message}},
+            )
+        return await call_next(request)
 
     app.add_middleware(
         CORSMiddleware,

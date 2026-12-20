@@ -40,6 +40,7 @@ export const EditEventPage: React.FC = () => {
   const [landmarkHint, setLandmarkHint] = useState('');
   const [location, setLocation] = useState<Coordinates>({ ...env.mapDefaultCenter });
   const [flyerUrl, setFlyerUrl] = useState<string | null>(null);
+  const [thumbUrl, setThumbUrl] = useState<string | null>(null);
   const [compressedKb, setCompressedKb] = useState<number | null>(null);
   const [posterTone, setPosterTone] = useState<PosterTone>('clay');
 
@@ -113,6 +114,7 @@ export const EditEventPage: React.FC = () => {
     setLandmarkHint(event.landmarkHint);
     setLocation({ ...event.location });
     setFlyerUrl(event.flyerUrl);
+    setThumbUrl(event.thumbUrl ?? event.flyerUrl);
     setPosterTone(event.posterTone);
     setCancelReason(event.cancelReason ?? '');
     setInitialized(true);
@@ -132,6 +134,7 @@ export const EditEventPage: React.FC = () => {
         landmarkHint: landmarkHint.trim(),
         location,
         flyerUrl,
+        thumbUrl,
         posterTone,
       }),
     onSuccess: (updated) => {
@@ -518,12 +521,14 @@ export const EditEventPage: React.FC = () => {
                   <FlyerUploader
                     flyerUrl={flyerUrl}
                     compressedKb={compressedKb}
-                    onUploaded={(url, kb) => {
+                    onUploaded={(url, kb, nextThumbUrl) => {
                       setFlyerUrl(url);
+                      setThumbUrl(nextThumbUrl ?? null);
                       setCompressedKb(kb);
                     }}
                     onRemove={() => {
                       setFlyerUrl(null);
+                      setThumbUrl(null);
                       setCompressedKb(null);
                     }}
                   />

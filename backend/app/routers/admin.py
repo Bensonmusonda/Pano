@@ -8,7 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.errors import AppError
 from app.models import AuthSession, Event, EventTag, Niche, Report, Tag, User
-from app.routers.events import _fetch_and_serialize_detail, _resolve_niche_area_venue
+from app.routers.events import (
+    _fetch_and_serialize_detail,
+    _resolve_niche_area_venue,
+    resolve_event_thumb_url,
+)
 from app.routers.safety import serialize_safety_report
 from app.schemas import (
     AdminCreateNichePayload,
@@ -275,6 +279,7 @@ async def admin_seed_event(
         coords=payload.location,
     )
 
+    resolved_thumb_url = await resolve_event_thumb_url(db, payload.flyerUrl, payload.thumbUrl)
     approx = compute_approx_coords(payload.location, f"seed:{payload.title}")
     event = Event(
         organizer_id=admin.id,
@@ -291,7 +296,7 @@ async def admin_seed_event(
         area_name_override=(payload.areaName or (area.name if area else "Lusaka")).strip(),
         landmark_hint=payload.landmarkHint.strip(),
         cover_url=payload.flyerUrl,
-        thumb_url=payload.flyerUrl,
+        thumb_url=resolved_thumb_url,
         poster_tone=payload.posterTone or "eucalyptus",
         status="published",
         source="admin_seeded",

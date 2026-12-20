@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError, getAppConfig, listEvents, searchVenues } from '../api';
@@ -19,13 +19,11 @@ import { env } from '../config/env';
 import { PANO_ICONS } from '../lib/icons';
 import { readCachedEvents, saveEventsOfflineCache } from '../lib/offlineCache';
 import { useOnlineStatus } from '../lib/useOnlineStatus';
-import { useAuth } from '../state/AuthContext';
 import { useExplore } from '../state/ExploreContext';
 
 export const ExplorePage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { resolvedTheme, setThemePreference } = useAuth();
   const isOnline = useOnlineStatus();
   const {
     bbox,
@@ -340,12 +338,6 @@ export const ExplorePage: React.FC = () => {
     flyToLocation(coords, 13.8);
   };
 
-  const toggleTheme = () => {
-    setThemePreference(resolvedTheme === 'dark' ? 'light' : 'dark');
-  };
-
-  const themeTooltip = resolvedTheme === 'dark' ? 'Light mode' : 'Dark mode';
-
   const emptyStateCopy =
     activeNiche?.emptyStateCopy ||
     'No gatherings in this area yet. Try zooming out or clearing filters.';
@@ -429,21 +421,20 @@ export const ExplorePage: React.FC = () => {
                   </NavLink>
                 ))}
 
-                <button
-                  type="button"
-                  onClick={toggleTheme}
-                  aria-label={themeTooltip}
-                  title={themeTooltip}
-                  data-tooltip={themeTooltip}
-                  className="pano-tip pano-tip-bottom flex h-[48px] w-[44px] items-center justify-center rounded-[var(--radius-md)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)] transition-colors"
+                <Link
+                  to="/settings"
+                  aria-label="Settings"
+                  title="Settings"
+                  data-tooltip="Settings"
+                  className="pano-tip pano-tip-bottom flex h-[48px] w-[44px] items-center justify-center rounded-[var(--radius-md)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-bg-subtle)] no-underline transition-colors"
                 >
                   <Icon
-                    icon={resolvedTheme === 'dark' ? PANO_ICONS.sun : PANO_ICONS.moon}
+                    icon={PANO_ICONS.settings}
                     width={20}
                     height={20}
                     aria-hidden="true"
                   />
-                </button>
+                </Link>
               </nav>
             </div>
 

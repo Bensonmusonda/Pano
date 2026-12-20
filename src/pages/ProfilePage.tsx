@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,15 +10,31 @@ import { EmptyState } from '../components/ui/EmptyState';
 import { Skeleton } from '../components/ui/Skeleton';
 import { Toast } from '../components/ui/Toast';
 import { PANO_ICONS } from '../lib/icons';
+import { getOfflineCacheStats, isOfflineSimulated } from '../lib/offlineCache';
+import {
+  FONT_SCALE_OPTIONS,
+  PALETTE_FAMILIES,
+  getAccentSwatch,
+  useAppearance,
+} from '../state/AppearanceContext';
 import { useAuth } from '../state/AuthContext';
 
 type EventTab = 'upcoming' | 'past' | 'cancelled';
 
+const THEME_LABEL = {
+  system: 'System',
+  light: 'Light',
+  dark: 'Dark',
+} as const;
+
 export const ProfilePage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { currentUser, isLoadingUser, setCurrentUser } = useAuth();
+  const { currentUser, isLoadingUser, setCurrentUser, themePreference } = useAuth();
+  const { paletteFamily, accentColor, fontScale } = useAppearance();
 
+  const [cacheCount, setCacheCount] = useState(() => getOfflineCacheStats().count);
+  const [offlineSim, setOfflineSim] = useState(() => isOfflineSimulated());
   const [activeTab, setActiveTab] = useState<EventTab>('upcoming');
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState('');
@@ -28,6 +44,17 @@ export const ProfilePage: React.FC = () => {
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const syncCache = () => setCacheCount(getOfflineCacheStats().count);
+    const syncOffline = () => setOfflineSim(isOfflineSimulated());
+    window.addEventListener('pano-cache-change', syncCache);
+    window.addEventListener('pano-offline-change', syncOffline);
+    return () => {
+      window.removeEventListener('pano-cache-change', syncCache);
+      window.removeEventListener('pano-offline-change', syncOffline);
+    };
+  }, []);
 
   const myEventsQuery = useQuery({
     queryKey: ['events', 'my-events', currentUser?.id],
@@ -108,6 +135,14 @@ export const ProfilePage: React.FC = () => {
 
   const visibleEvents = categorizedEvents[activeTab];
 
+  const familyLabel = PALETTE_FAMILIES.find((f) => f.id === paletteFamily)?.label ?? 'Vibrant';
+  const swatchName = getAccentSwatch(accentColor).name;
+  const fontPercent = FONT_SCALE_OPTIONS.find((f) => f.id === fontScale)?.percentLabel ?? '100%';
+  const appearanceSummary = `${THEME_LABEL[themePreference]} · ${familyLabel} ${swatchName} · ${fontPercent}`;
+  const offlineSummary = offlineSim
+    ? `Offline preview on · ${cacheCount} saved`
+    : `${cacheCount} ${cacheCount === 1 ? 'event' : 'events'} saved locally`;
+
   return (
     <AppShell>
       <div className="pano-scroll h-full overflow-y-auto bg-[var(--color-bg-canvas)] pb-[calc(var(--nav-bottom-height)+24px)] min-[900px]:pb-12">
@@ -140,13 +175,115 @@ export const ProfilePage: React.FC = () => {
               <Skeleton className="h-12 w-full" />
             </div>
           ) : !currentUser ? (
-            <div className="pt-8">
-              <EmptyState
-                title="Sign in to manage your events"
-                description="Sign in with a 6-digit email code or password to host Lusaka gatherings, edit your profile, and manage your events."
-                actionLabel="Sign in"
-                onAction={() => navigate('/auth', { state: { returnTo: '/profile' } })}
-              />
+            <div className="space-y-7">
+              {/* Guest Account Card */}
+              <section className="rounded-[var(--radius-lg)] bg-[var(--color-bg-subtle)] p-5 space-y-4">
+                <div className="space-y-1.5">
+                  <h1 className="pano-h2 text-[var(--color-text-primary)]">
+                    Sign in to host or save events
+                  </h1>
+                  <p className="m-0 text-[var(--text-body-sm-size)] text-[var(--color-text-secondary)]">
+                    Publish Lusaka gatherings, sync saved events across devices, and manage your organizer profile.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2.5">
+                  <Link
+                    to="/auth"
+                    state={{ returnTo: '/profile' }}
+                    className="pano-btn-primary inline-flex min-h-[48px] flex-1 min-w-[132px] items-center justify-center rounded-[var(--radius-md)] px-5 text-[var(--text-body-sm-size)] font-semibold no-underline"
+                  >
+                    Sign in
+                  </Link>
+                  <Link
+                    to="/auth?tab=create"
+                    state={{ returnTo: '/profile', tab: 'create' }}
+                    className="inline-flex min-h-[48px] flex-1 min-w-[144px] items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-bg-surface)] px-5 text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)] shadow-[var(--shadow-sm)] hover:bg-[var(--color-bg-muted)] no-underline transition-colors"
+                  >
+                    Create account
+                  </Link>
+                </div>
+              </section>
+
+              {/* Guest-Accessible Settings & Preferences */}
+              <section className="space-y-2.5">
+                <h2 className="m-0 px-1 text-[var(--text-caption-size)] font-semibold text-[var(--color-text-muted)]">
+                  Settings &amp; preferences
+                </h2>
+                <div className="divide-y divide-[var(--color-border-divider)] overflow-hidden rounded-[var(--radius-lg)] bg-[var(--color-bg-subtle)]">
+                  <Link
+                    to="/settings/appearance"
+                    className="flex min-h-[64px] items-center gap-3.5 px-4 py-3 text-inherit no-underline hover:bg-[var(--color-bg-muted)] transition-colors"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-primary-subtle)] text-[var(--color-primary-text)]">
+                      <Icon icon={PANO_ICONS.palette} width={20} height={20} aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]">
+                        Appearance
+                      </span>
+                      <span className="block truncate text-[var(--text-caption-size)] text-[var(--color-text-secondary)] tabular-nums">
+                        {appearanceSummary}
+                      </span>
+                    </span>
+                    <Icon
+                      icon={PANO_ICONS.chevronRight}
+                      width={18}
+                      height={18}
+                      aria-hidden="true"
+                      className="shrink-0 text-[var(--color-text-muted)]"
+                    />
+                  </Link>
+
+                  <Link
+                    to="/settings/offline"
+                    className="flex min-h-[64px] items-center gap-3.5 px-4 py-3 text-inherit no-underline hover:bg-[var(--color-bg-muted)] transition-colors"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-bg-surface)] text-[var(--color-text-secondary)]">
+                      <Icon icon={PANO_ICONS.cloud} width={20} height={20} aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]">
+                        Offline &amp; storage
+                      </span>
+                      <span className="block truncate text-[var(--text-caption-size)] text-[var(--color-text-secondary)] tabular-nums">
+                        {offlineSummary}
+                      </span>
+                    </span>
+                    <Icon
+                      icon={PANO_ICONS.chevronRight}
+                      width={18}
+                      height={18}
+                      aria-hidden="true"
+                      className="shrink-0 text-[var(--color-text-muted)]"
+                    />
+                  </Link>
+
+                  <Link
+                    to="/settings"
+                    className="flex min-h-[64px] items-center gap-3.5 px-4 py-3 text-inherit no-underline hover:bg-[var(--color-bg-muted)] transition-colors"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-bg-surface)] text-[var(--color-text-secondary)]">
+                      <Icon icon={PANO_ICONS.settings} width={20} height={20} aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]">
+                        All settings
+                      </span>
+                      <span className="block truncate text-[var(--text-caption-size)] text-[var(--color-text-secondary)]">
+                        Theme, offline storage, and account options
+                      </span>
+                    </span>
+                    <Icon
+                      icon={PANO_ICONS.chevronRight}
+                      width={18}
+                      height={18}
+                      aria-hidden="true"
+                      className="shrink-0 text-[var(--color-text-muted)]"
+                    />
+                  </Link>
+                </div>
+              </section>
             </div>
           ) : (
             <>

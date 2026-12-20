@@ -45,7 +45,7 @@ async def test_events_landmark_search_past_cutoff_and_50k_postgis_benchmark(
     email = f"spatial-{uuid.uuid4().hex[:8]}@pano.zm"
     reg = await client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": "spatialpassword", "displayName": "Spatial Host"},
+        json={"email": email, "password": "PanoSpatial1", "displayName": "Spatial Host"},
     )
     assert reg.status_code == 200
     organizer_id = reg.json()["user"]["id"]

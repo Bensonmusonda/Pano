@@ -174,6 +174,73 @@ class S3StorageBackend:
 
         return await asyncio.to_thread(_get)
 
+    async def open_object_stream(
+        self,
+        key: str,
+        range_header: str | None = None,
+        chunk_size: int = 65536,
+    ) -> dict[str, Any]:
+        object_key = self.build_object_key(key)
+
+        def _open() -> dict[str, Any]:
+            kwargs: dict[str, Any] = {"Bucket": self.bucket_name, "Key": object_key}
+            if range_header:
+                kwargs["Range"] = range_header
+            try:
+                resp = self._client.get_object(**kwargs)
+            except ClientError as exc:
+                code = str(exc.response.get("Error", {}).get("Code", ""))
+                status_code = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+                if code in ("404", "NoSuchKey", "NotFound") or status_code == 404:
+                    raise AppError("Object not found.", status_code=404, code="NOT_FOUND") from exc
+                if code == "InvalidRange" or status_code == 416:
+                    raise AppError(
+                        "Requested byte range invalid.",
+                        status_code=416,
+                        code="RANGE_NOT_SATISFIABLE",
+                    ) from exc
+                logger.exception("S3 get_object stream failed for key %s: %s", object_key, exc)
+                raise AppError(
+                    "Unable to access media storage right now. Please try again in a moment.",
+                    status_code=502,
+                    code="STORAGE_UNAVAILABLE",
+                ) from exc
+            except BotoCoreError as exc:
+                logger.exception("S3 get_object stream transport failed for key %s: %s", object_key, exc)
+                raise AppError(
+                    "Unable to access media storage right now. Please try again in a moment.",
+                    status_code=502,
+                    code="STORAGE_UNAVAILABLE",
+                ) from exc
+
+            body = resp["Body"]
+
+            def _iter_chunks():
+                try:
+                    iter_fn = getattr(body, "iter_chunks", None)
+                    if callable(iter_fn):
+                        for chunk in iter_fn(chunk_size=chunk_size):
+                            if chunk:
+                                yield chunk
+                    else:
+                        data = body.read()
+                        for offset in range(0, len(data), chunk_size):
+                            yield data[offset : offset + chunk_size]
+                finally:
+                    close_fn = getattr(body, "close", None)
+                    if callable(close_fn):
+                        close_fn()
+
+            return {
+                "stream": _iter_chunks(),
+                "content_type": resp.get("ContentType") or "application/octet-stream",
+                "content_length": resp.get("ContentLength"),
+                "content_range": resp.get("ContentRange"),
+                "etag": resp.get("ETag"),
+            }
+
+        return await asyncio.to_thread(_open)
+
 
 R2StorageBackend = S3StorageBackend
 
