@@ -12,7 +12,7 @@ from app.serializers import serialize_area, serialize_niche, serialize_tag, to_i
 router = APIRouter(tags=["System"])
 
 
-@router.get("/health")
+@router.api_route("/health", methods=["GET", "HEAD"])
 async def health_check(db: AsyncSession = Depends(get_db)) -> dict[str, str]:
     res = await db.execute(text("SELECT PostGIS_Version()"))
     postgis_ver = str(res.scalar_one())

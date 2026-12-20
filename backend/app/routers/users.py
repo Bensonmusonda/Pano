@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 import uuid
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,14 +11,21 @@ from app.models import AuthSession, Event, SavedEvent, User
 from app.schemas import (
     DeleteAccountPayload,
     UpdateCurrentUserPayload,
+    UpdatePasswordPayload,
     UserProfileDTO,
     UserSummaryDTO,
+    validate_password_not_containing_email,
 )
 from app.security import (
     clear_session_cookie,
+    enforce_rate_limit,
+    extract_session_token,
     get_blocked_user_ids,
     get_current_user,
     get_optional_user,
+    hash_password,
+    hash_token,
+    verify_password,
 )
 from app.serializers import serialize_user_profile, serialize_user_summary
 
@@ -88,6 +95,56 @@ async def update_me(
                     )
 
     user.updated_at = datetime.now(UTC)
+    await db.flush()
+    profile = await serialize_user_profile(db, user)
+    await db.commit()
+    return profile
+
+
+@router.post("/me/password", response_model=UserProfileDTO)
+async def update_my_password(
+    payload: UpdatePasswordPayload,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> UserProfileDTO:
+    await enforce_rate_limit(
+        db,
+        bucket_key=f"pw_change:{user.id}",
+        max_hits=10,
+        window_seconds=3600,
+        error_message="Too many password changes. Please try again later.",
+    )
+
+    try:
+        validate_password_not_containing_email(payload.newPassword, user.email)
+    except ValueError as exc:
+        raise AppError(str(exc), status_code=400, code="WEAK_PASSWORD") from exc
+
+    if user.password_hash:
+        if not payload.currentPassword or not verify_password(
+            payload.currentPassword, user.password_hash
+        ):
+            raise AppError(
+                "Current password is incorrect.",
+                status_code=400,
+                code="INVALID_CURRENT_PASSWORD",
+            )
+
+    now = datetime.now(UTC)
+    user.password_hash = hash_password(payload.newPassword)
+    user.updated_at = now
+
+    # Keep the current session active while signing out other devices
+    raw_token = extract_session_token(request)
+    revoke_stmt = update(AuthSession).where(
+        AuthSession.user_id == user.id,
+        AuthSession.revoked_at.is_(None),
+    )
+    if raw_token:
+        revoke_stmt = revoke_stmt.where(AuthSession.token_hash != hash_token(raw_token))
+    await db.execute(revoke_stmt.values(revoked_at=now))
+
     await db.flush()
     profile = await serialize_user_profile(db, user)
     await db.commit()

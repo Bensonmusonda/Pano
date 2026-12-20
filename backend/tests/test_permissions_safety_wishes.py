@@ -418,3 +418,84 @@ async def test_guest_wish_hides_private_ids_and_blocks_spoofed_deletion(
         headers={"X-Pano-Guest-Id": secret_guest_id},
     )
     assert ok_del.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_health_head_and_password_management_flows(client: httpx.AsyncClient) -> None:
+    # Health & root endpoints support both GET and HEAD (for UptimeRobot monitors)
+    assert (await client.get("/api/v1/health")).status_code == 200
+    assert (await client.head("/api/v1/health")).status_code == 200
+    assert (await client.head("/")).status_code == 200
+
+    # Create OTP-only user -> hasPassword starts False
+    email = f"pwflow-{uuid.uuid4().hex[:8]}@pano.zm"
+    otp_req = await client.post("/api/v1/auth/otp/request", json={"email": email})
+    assert otp_req.status_code == 200
+    code = re.search(r"(\d{6})", otp_req.json()["demoHint"]).group(1)  # type: ignore[union-attr]
+    verify = await client.post(
+        "/api/v1/auth/otp/verify",
+        json={"email": email, "code": code, "displayName": "Mutale Banda"},
+    )
+    assert verify.status_code == 200
+    assert verify.json()["user"]["hasPassword"] is False
+
+    # OTP-only user can set an initial password without currentPassword
+    set_pw = await client.post(
+        "/api/v1/me/password",
+        json={"newPassword": "LusakaEvents2026"},
+    )
+    assert set_pw.status_code == 200, set_pw.text
+    assert set_pw.json()["hasPassword"] is True
+
+    # Changing password now requires valid currentPassword
+    bad_change = await client.post(
+        "/api/v1/me/password",
+        json={"currentPassword": "WrongPassword99", "newPassword": "KabulongaMeet2026"},
+    )
+    assert bad_change.status_code == 400
+
+    good_change = await client.post(
+        "/api/v1/me/password",
+        json={"currentPassword": "LusakaEvents2026", "newPassword": "KabulongaMeet2026"},
+    )
+    assert good_change.status_code == 200
+
+    # Create a second session token before resetting password via OTP
+    second_login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "KabulongaMeet2026"},
+    )
+    assert second_login.status_code == 200
+    old_token = second_login.json()["sessionToken"]
+    assert isinstance(old_token, str)
+
+    # Reset password with 6-digit email OTP revokes old sessions and returns a fresh working session
+    reset_otp = await client.post("/api/v1/auth/otp/request", json={"email": email})
+    assert reset_otp.status_code == 200
+    reset_code = re.search(r"(\d{6})", reset_otp.json()["demoHint"]).group(1)  # type: ignore[union-attr]
+
+    reset_res = await client.post(
+        "/api/v1/auth/password/reset",
+        json={"email": email, "code": reset_code, "newPassword": "WoodlandsReset2026"},
+    )
+    assert reset_res.status_code == 200, reset_res.text
+    new_token = reset_res.json()["sessionToken"]
+    assert isinstance(new_token, str) and new_token != old_token
+
+    client.cookies.clear()
+    old_me = await client.get("/api/v1/me", headers={"Authorization": f"Bearer {old_token}"})
+    assert old_me.status_code == 200
+    assert old_me.json() is None
+
+    new_me = await client.get("/api/v1/me", headers={"Authorization": f"Bearer {new_token}"})
+    assert new_me.status_code == 200
+    assert new_me.json()["email"] == email
+
+    # New password works for standard login
+    final_login = await client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": "WoodlandsReset2026"},
+    )
+    assert final_login.status_code == 200
+    await client.post("/api/v1/auth/logout")
+

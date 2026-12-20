@@ -17,6 +17,14 @@ export async function updateCurrentUser(payload: {
   return apiRequest<UserProfile>('/me', { method: 'PATCH', body: payload });
 }
 
+export async function updatePassword(payload: {
+  currentPassword?: string;
+  newPassword: string;
+}): Promise<UserProfile> {
+  if (isMockMode()) return (await getMockHandlers()).updatePassword(payload);
+  return apiRequest<UserProfile>('/me/password', { method: 'POST', body: payload });
+}
+
 export async function deleteAccount(payload: { confirmText: 'DELETE' }): Promise<void> {
   if (isMockMode()) return (await getMockHandlers()).deleteAccount(payload);
   await apiRequest<void>('/me', { method: 'DELETE', body: payload });

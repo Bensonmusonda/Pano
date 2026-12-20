@@ -11,6 +11,7 @@ interface ExploreSheetProps {
   areaLabel: string;
   emptyStateCopy: string;
   isLoading: boolean;
+  isSlowLoad?: boolean;
   isError: boolean;
   onRetry: () => void;
   onResetArea: () => void;
@@ -64,6 +65,7 @@ export const ExploreSheet: React.FC<ExploreSheetProps> = ({
   areaLabel,
   emptyStateCopy,
   isLoading,
+  isSlowLoad = false,
   isError,
   onRetry,
   onResetArea,
@@ -437,6 +439,24 @@ export const ExploreSheet: React.FC<ExploreSheetProps> = ({
           </div>
         ) : isLoading ? (
           <div aria-busy="true" aria-label="Loading events">
+            {isSlowLoad && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mx-5 mt-3.5 mb-1 flex items-start gap-2.5 rounded-[var(--radius-md)] bg-[var(--color-bg-subtle)] px-3.5 py-3 text-[var(--text-caption-size)] text-[var(--color-text-secondary)]"
+              >
+                <Icon
+                  icon={PANO_ICONS.clock}
+                  width={16}
+                  height={16}
+                  aria-hidden="true"
+                  className="mt-0.5 shrink-0 text-[var(--color-primary-text)]"
+                />
+                <p className="m-0 leading-relaxed">
+                  Waking up the Lusaka events server… this can take up to 30 seconds after quiet hours.
+                </p>
+              </div>
+            )}
             {[0, 1, 2, 3].map((idx) => (
               <div
                 key={idx}

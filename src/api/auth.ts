@@ -58,6 +58,20 @@ export async function loginWithPassword(payload: {
   return res;
 }
 
+export async function resetPasswordWithOtp(payload: {
+  email: string;
+  code: string;
+  newPassword: string;
+}): Promise<AuthResponse> {
+  if (isMockMode()) return (await getMockHandlers()).resetPasswordWithOtp(payload);
+  const res = await apiRequest<AuthResponse>('/auth/password/reset', {
+    method: 'POST',
+    body: payload,
+  });
+  setSessionToken(res.sessionToken ?? null);
+  return res;
+}
+
 export async function logout(): Promise<void> {
   if (isMockMode()) return (await getMockHandlers()).logout();
   try {

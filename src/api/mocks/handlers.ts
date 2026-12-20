@@ -174,6 +174,7 @@ export const mockHandlers = {
         role: isDemoAdmin ? 'admin' : 'member',
         themePreference: 'system',
         savedEventIds: [],
+        hasPassword: false,
         createdAt: new Date().toISOString(),
       };
       db.users.push(user);
@@ -211,6 +212,7 @@ export const mockHandlers = {
       role: 'member',
       themePreference: 'system',
       savedEventIds: [],
+      hasPassword: true,
       createdAt: new Date().toISOString(),
     };
     db.users.push(user);
@@ -227,6 +229,35 @@ export const mockHandlers = {
     if (!user || payload.password.length < 4) {
       throw new ApiError('Invalid email or password.', 401, 'INVALID_CREDENTIALS');
     }
+    db.sessionUserId = user.id;
+    saveMockDb(db);
+    return { user };
+  },
+
+  async resetPasswordWithOtp(payload: {
+    email: string;
+    code: string;
+    newPassword: string;
+  }): Promise<AuthResponse> {
+    await simulateLatency();
+    if (payload.code.trim() !== '123456') {
+      throw new ApiError('Invalid verification code. Use 123456 in prototype mode.', 400, 'INVALID_OTP');
+    }
+    const passwordError = validatePasswordStrength(payload.newPassword, payload.email);
+    if (passwordError) {
+      throw new ApiError(passwordError, 400, 'WEAK_PASSWORD');
+    }
+    const db = loadMockDb();
+    const email = payload.email.trim().toLowerCase();
+    const user = db.users.find((u) => u.email.toLowerCase() === email);
+    if (!user) {
+      throw new ApiError(
+        'No active account found for this email. Create an account instead.',
+        404,
+        'ACCOUNT_NOT_FOUND',
+      );
+    }
+    user.hasPassword = true;
     db.sessionUserId = user.id;
     saveMockDb(db);
     return { user };
@@ -271,6 +302,25 @@ export const mockHandlers = {
         evt.organizer = summary;
       }
     });
+    saveMockDb(db);
+    return user;
+  },
+
+  async updatePassword(payload: {
+    currentPassword?: string;
+    newPassword: string;
+  }): Promise<UserProfile> {
+    await simulateLatency();
+    const db = loadMockDb();
+    const user = getAuthenticatedUser(db);
+    const passwordError = validatePasswordStrength(payload.newPassword, user.email);
+    if (passwordError) {
+      throw new ApiError(passwordError, 400, 'WEAK_PASSWORD');
+    }
+    if (user.hasPassword && !payload.currentPassword) {
+      throw new ApiError('Current password is incorrect.', 400, 'INVALID_CURRENT_PASSWORD');
+    }
+    user.hasPassword = true;
     saveMockDb(db);
     return user;
   },

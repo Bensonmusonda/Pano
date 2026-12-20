@@ -1,9 +1,17 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "pano",
+  "main": "worker/index.ts",
   "compatibility_date": "2026-12-19",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    "binding": "ASSETS",
+    "run_worker_first": ["/events/*"]
+  },
+  // Set API_BASE_URL in Cloudflare Workers -> Settings -> Variables and Secrets
+  // to your Render backend URL (e.g. "https://your-service.onrender.com/api/v1")
+  "vars": {
+    "API_BASE_URL": ""
   }
 }

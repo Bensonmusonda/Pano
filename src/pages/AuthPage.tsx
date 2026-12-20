@@ -6,6 +6,7 @@ import {
   loginWithPassword,
   registerWithPassword,
   requestEmailOtp,
+  resetPasswordWithOtp,
   updateCurrentUser,
   verifyEmailOtp,
 } from '../api';
@@ -17,7 +18,13 @@ import { getPasswordRuleChecks, validatePasswordStrength } from '../lib/password
 import { useAuth } from '../state/AuthContext';
 
 type AuthTab = 'signin' | 'create';
-type AuthSubStep = 'form' | 'otp-email' | 'otp-code' | 'display-name';
+type AuthSubStep =
+  | 'form'
+  | 'otp-email'
+  | 'otp-code'
+  | 'display-name'
+  | 'reset-email'
+  | 'reset-confirm';
 
 interface AuthLocationState {
   returnTo?: string;
@@ -101,7 +108,10 @@ export const AuthPage: React.FC = () => {
     setSearchParams(nextParams, { replace: true });
   };
 
-  const sendOtpForEmail = async (targetEmail: string) => {
+  const sendOtpForEmail = async (
+    targetEmail: string,
+    nextStep: 'otp-code' | 'reset-confirm' = 'otp-code',
+  ) => {
     setErrorMsg(null);
     const trimmed = targetEmail.trim();
     if (!isValidEmailFormat(trimmed)) {
@@ -113,7 +123,11 @@ export const AuthPage: React.FC = () => {
       await requestEmailOtp({ email: trimmed });
       setEmail(trimmed);
       setOtpCode('');
-      setSubStep('otp-code');
+      if (nextStep === 'reset-confirm') {
+        setPassword('');
+        setShowPassword(false);
+      }
+      setSubStep(nextStep);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to send verification code.');
     } finally {
@@ -125,15 +139,59 @@ export const AuthPage: React.FC = () => {
     setErrorMsg(null);
     const trimmed = email.trim();
     if (isValidEmailFormat(trimmed)) {
-      await sendOtpForEmail(trimmed);
+      await sendOtpForEmail(trimmed, 'otp-code');
     } else {
       setSubStep('otp-email');
     }
   };
 
+  const handleStartPasswordReset = async () => {
+    setErrorMsg(null);
+    const trimmed = email.trim();
+    if (isValidEmailFormat(trimmed)) {
+      await sendOtpForEmail(trimmed, 'reset-confirm');
+    } else {
+      setSubStep('reset-email');
+    }
+  };
+
   const handleRequestOtpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await sendOtpForEmail(email);
+    await sendOtpForEmail(email, 'otp-code');
+  };
+
+  const handleRequestResetOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await sendOtpForEmail(email, 'reset-confirm');
+  };
+
+  const handleConfirmPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    const trimmedEmail = email.trim();
+    if (otpCode.trim().length !== 6) {
+      setErrorMsg('Enter the 6-digit verification code sent to your email.');
+      return;
+    }
+    const passwordError = validatePasswordStrength(password, trimmedEmail);
+    if (passwordError) {
+      setErrorMsg(passwordError);
+      return;
+    }
+    setIsPending(true);
+    try {
+      const res = await resetPasswordWithOtp({
+        email: trimmedEmail,
+        code: otpCode.trim(),
+        newPassword: password,
+      });
+      setCurrentUser(res.user);
+      finishAuth();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to reset password.');
+    } finally {
+      setIsPending(false);
+    }
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
@@ -252,9 +310,11 @@ export const AuthPage: React.FC = () => {
       ? 'Welcome'
       : subStep === 'otp-code'
         ? 'Verify email'
-        : activeTab === 'create'
-          ? 'Create account'
-          : 'Sign in';
+        : subStep === 'reset-email' || subStep === 'reset-confirm'
+          ? 'Reset password'
+          : activeTab === 'create'
+            ? 'Create account'
+            : 'Sign in';
 
   const heading =
     subStep === 'display-name'
@@ -265,9 +325,13 @@ export const AuthPage: React.FC = () => {
           ? activeTab === 'create'
             ? 'Create account with email code'
             : 'Sign in with email code'
-          : activeTab === 'create'
-            ? `Create your ${env.appName} account`
-            : `Sign in to ${env.appName}`;
+          : subStep === 'reset-email'
+            ? 'Reset your password'
+            : subStep === 'reset-confirm'
+              ? 'Choose a new password'
+              : activeTab === 'create'
+                ? `Create your ${env.appName} account`
+                : `Sign in to ${env.appName}`;
 
   const subtitle =
     subStep === 'display-name'
@@ -276,9 +340,13 @@ export const AuthPage: React.FC = () => {
         ? `Enter the 6-digit code sent to ${email.trim()}.`
         : subStep === 'otp-email'
           ? 'We will email you a one-time 6-digit verification code — no password needed.'
-          : activeTab === 'create'
-            ? 'Join Lusaka hosts and attendees to publish gatherings and sync saved events.'
-            : 'Host Lusaka gatherings, manage your events, and keep your preferences synced.';
+          : subStep === 'reset-email'
+            ? 'Enter your account email and we will send a 6-digit code to set a new password.'
+            : subStep === 'reset-confirm'
+              ? `Enter the 6-digit code sent to ${email.trim()} and pick a new password.`
+              : activeTab === 'create'
+                ? 'Join Lusaka hosts and attendees to publish gatherings and sync saved events.'
+                : 'Host Lusaka gatherings, manage your events, and keep your preferences synced.';
 
   return (
     <AppShell hideMobileNav>
@@ -289,7 +357,10 @@ export const AuthPage: React.FC = () => {
             if (subStep === 'otp-code') {
               setErrorMsg(null);
               setSubStep('otp-email');
-            } else if (subStep === 'otp-email') {
+            } else if (subStep === 'reset-confirm') {
+              setErrorMsg(null);
+              setSubStep('reset-email');
+            } else if (subStep === 'otp-email' || subStep === 'reset-email') {
               setErrorMsg(null);
               setSubStep('form');
             } else {
@@ -370,12 +441,22 @@ export const AuthPage: React.FC = () => {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label
-                    htmlFor="signin-password"
-                    className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
-                  >
-                    Password
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="signin-password"
+                      className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
+                    >
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      disabled={isPending}
+                      onClick={() => void handleStartPasswordReset()}
+                      className="text-[var(--text-caption-size)] font-semibold text-[var(--color-primary-text)] hover:underline underline-offset-2 disabled:opacity-60"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
                   <div className="relative">
                     <input
                       id="signin-password"
@@ -714,6 +795,186 @@ export const AuthPage: React.FC = () => {
                   className="inline-flex min-h-[48px] w-full items-center justify-center rounded-[var(--radius-md)] text-[var(--text-body-sm-size)] font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)] transition-colors"
                 >
                   Use a different email
+                </button>
+              </form>
+            )}
+
+            {/* PASSWORD RESET STEP 1: EMAIL */}
+            {subStep === 'reset-email' && (
+              <form onSubmit={handleRequestResetOtpSubmit} noValidate className="space-y-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="auth-reset-email"
+                    className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
+                  >
+                    Email address
+                  </label>
+                  <input
+                    id="auth-reset-email"
+                    type="email"
+                    autoComplete="email"
+                    autoFocus
+                    value={email}
+                    onChange={(e) => {
+                      setErrorMsg(null);
+                      setEmail(e.target.value);
+                    }}
+                    placeholder="you@example.zm"
+                    className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] px-3.5 text-[var(--text-body-size)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
+                  />
+                </div>
+
+                {errorMsg && (
+                  <p role="alert" className="pano-alert-error">
+                    {errorMsg}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="pano-btn-primary inline-flex min-h-[48px] w-full items-center justify-center rounded-[var(--radius-md)] px-5 text-[var(--text-body-sm-size)] font-semibold disabled:opacity-60"
+                >
+                  {isPending ? 'Sending code…' : 'Send 6-digit reset code'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setSubStep('form');
+                  }}
+                  className="inline-flex min-h-[48px] w-full items-center justify-center rounded-[var(--radius-md)] text-[var(--text-body-sm-size)] font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)] transition-colors"
+                >
+                  Back to Sign in
+                </button>
+              </form>
+            )}
+
+            {/* PASSWORD RESET STEP 2: CODE + NEW PASSWORD */}
+            {subStep === 'reset-confirm' && (
+              <form onSubmit={handleConfirmPasswordReset} noValidate className="space-y-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="auth-reset-otp"
+                    className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
+                  >
+                    6-digit code
+                  </label>
+                  <input
+                    id="auth-reset-otp"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    maxLength={6}
+                    value={otpCode}
+                    onChange={(e) => {
+                      setErrorMsg(null);
+                      setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    }}
+                    placeholder="000000"
+                    className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] px-3.5 text-[var(--text-h3-size)] tracking-[0.25em] font-semibold text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] tabular-nums"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label
+                    htmlFor="auth-reset-password"
+                    className="text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]"
+                  >
+                    New password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="auth-reset-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(e) => {
+                        setErrorMsg(null);
+                        setPassword(e.target.value);
+                      }}
+                      placeholder="Create a new password"
+                      className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] pl-3.5 pr-12 text-[var(--text-body-size)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-0 top-0 flex h-[48px] w-[48px] items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                    >
+                      <Icon
+                        icon={showPassword ? PANO_ICONS.eyeClosed : PANO_ICONS.eye}
+                        width={20}
+                        height={20}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+
+                  <ul
+                    aria-label="Password requirements"
+                    className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-1 p-0 pt-0.5 text-[var(--text-caption-size)]"
+                  >
+                    {(
+                      [
+                        { ok: ruleChecks.minLength, label: '8+ characters' },
+                        { ok: ruleChecks.hasUppercase, label: 'Uppercase (A–Z)' },
+                        { ok: ruleChecks.hasLowercase, label: 'Lowercase (a–z)' },
+                        { ok: ruleChecks.hasNumber, label: 'Number (0–9)' },
+                      ] as const
+                    ).map((rule) => (
+                      <li
+                        key={rule.label}
+                        className={`flex items-center gap-1.5 transition-colors ${
+                          rule.ok
+                            ? 'font-medium text-[var(--color-primary-text)]'
+                            : 'text-[var(--color-text-muted)]'
+                        }`}
+                      >
+                        <Icon
+                          icon={PANO_ICONS.check}
+                          width={14}
+                          height={14}
+                          aria-hidden="true"
+                          className={rule.ok ? 'opacity-100' : 'opacity-35'}
+                        />
+                        <span>{rule.label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {env.enableDevControls && (
+                  <p className="m-0 text-[var(--text-caption-size)] text-[var(--color-text-muted)] tabular-nums">
+                    Demo mode: use code 123456
+                  </p>
+                )}
+
+                {errorMsg && (
+                  <p role="alert" className="pano-alert-error">
+                    {errorMsg}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isPending}
+                  className="pano-btn-primary inline-flex min-h-[48px] w-full items-center justify-center rounded-[var(--radius-md)] px-5 text-[var(--text-body-sm-size)] font-semibold disabled:opacity-60"
+                >
+                  {isPending ? 'Updating password…' : 'Reset password & sign in'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setSubStep('otp-code');
+                  }}
+                  className="inline-flex min-h-[48px] w-full items-center justify-center rounded-[var(--radius-md)] text-[var(--text-body-sm-size)] font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] hover:text-[var(--color-text-primary)] transition-colors"
+                >
+                  Just sign in with this code instead
                 </button>
               </form>
             )}

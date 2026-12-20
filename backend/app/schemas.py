@@ -12,6 +12,29 @@ _COMMON_WEAK_PASSWORD_SUBSTRINGS = (
 )
 
 
+def validate_strong_password_value(value: str) -> str:
+    if not re.search(r"[A-Z]", value):
+        raise ValueError("Password must include at least one uppercase letter.")
+    if not re.search(r"[a-z]", value):
+        raise ValueError("Password must include at least one lowercase letter.")
+    if not re.search(r"[0-9]", value):
+        raise ValueError("Password must include at least one number.")
+    lower = value.lower()
+    if any(weak in lower for weak in _COMMON_WEAK_PASSWORD_SUBSTRINGS):
+        raise ValueError("Choose a less predictable password.")
+    return value
+
+
+def validate_password_not_containing_email(password: str, email: str | None) -> None:
+    if not email:
+        return
+    email_str = str(email).strip().lower()
+    local_part = email_str.split("@", 1)[0]
+    lower_pw = password.lower()
+    if email_str in lower_pw or (len(local_part) >= 3 and local_part in lower_pw):
+        raise ValueError("Password cannot contain your email address.")
+
+
 DatePreset = Literal["upcoming", "today", "this_weekend", "custom"]
 ThemePreference = Literal["system", "light", "dark"]
 EventStatus = Literal["published", "cancelled", "removed"]
@@ -97,6 +120,7 @@ class UserProfileDTO(UserSummaryDTO):
     email: str
     themePreference: ThemePreference = "system"
     savedEventIds: list[str] = Field(default_factory=list)
+    hasPassword: bool = False
     createdAt: str
 
 
@@ -209,25 +233,38 @@ class RegisterPasswordPayload(BaseModel):
     @field_validator("password")
     @classmethod
     def validate_password_strength(cls, value: str) -> str:
-        if not re.search(r"[A-Z]", value):
-            raise ValueError("Password must include at least one uppercase letter.")
-        if not re.search(r"[a-z]", value):
-            raise ValueError("Password must include at least one lowercase letter.")
-        if not re.search(r"[0-9]", value):
-            raise ValueError("Password must include at least one number.")
-        lower = value.lower()
-        if any(weak in lower for weak in _COMMON_WEAK_PASSWORD_SUBSTRINGS):
-            raise ValueError("Choose a less predictable password.")
-        return value
+        return validate_strong_password_value(value)
 
     @model_validator(mode="after")
     def validate_password_not_matching_email(self) -> "RegisterPasswordPayload":
-        email_str = str(self.email).strip().lower()
-        local_part = email_str.split("@", 1)[0]
-        lower_pw = self.password.lower()
-        if email_str in lower_pw or (len(local_part) >= 3 and local_part in lower_pw):
-            raise ValueError("Password cannot contain your email address.")
+        validate_password_not_containing_email(self.password, str(self.email))
         return self
+
+
+class ResetPasswordPayload(BaseModel):
+    email: EmailStr
+    code: str = Field(..., min_length=4, max_length=10)
+    newPassword: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("newPassword")
+    @classmethod
+    def validate_password_strength(cls, value: str) -> str:
+        return validate_strong_password_value(value)
+
+    @model_validator(mode="after")
+    def validate_password_not_matching_email(self) -> "ResetPasswordPayload":
+        validate_password_not_containing_email(self.newPassword, str(self.email))
+        return self
+
+
+class UpdatePasswordPayload(BaseModel):
+    currentPassword: str | None = Field(default=None, max_length=128)
+    newPassword: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("newPassword")
+    @classmethod
+    def validate_password_strength(cls, value: str) -> str:
+        return validate_strong_password_value(value)
 
 
 class LoginPasswordPayload(BaseModel):

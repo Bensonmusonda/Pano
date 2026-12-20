@@ -19,6 +19,7 @@ import { env } from '../config/env';
 import { PANO_ICONS } from '../lib/icons';
 import { readCachedEvents, saveEventsOfflineCache } from '../lib/offlineCache';
 import { useOnlineStatus } from '../lib/useOnlineStatus';
+import { useSlowLoad } from '../lib/useSlowLoad';
 import { useExplore } from '../state/ExploreContext';
 
 export const ExplorePage: React.FC = () => {
@@ -205,6 +206,7 @@ export const ExplorePage: React.FC = () => {
   });
 
   const events = eventsQuery.data?.items ?? (!isOnline ? readCachedEvents().items : []);
+  const isSlowLoad = useSlowLoad(eventsQuery.isPending && isOnline);
 
   const searchActive = searchDropdownOpen && debouncedQuery.trim().length > 0;
 
@@ -552,6 +554,24 @@ export const ExplorePage: React.FC = () => {
               </div>
             ) : eventsQuery.isPending ? (
               <div aria-busy="true" aria-label="Loading events">
+                {isSlowLoad && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="mx-5 mt-4 mb-1 flex items-start gap-2.5 rounded-[var(--radius-md)] bg-[var(--color-bg-subtle)] px-3.5 py-3 text-[var(--text-caption-size)] text-[var(--color-text-secondary)]"
+                  >
+                    <Icon
+                      icon={PANO_ICONS.clock}
+                      width={16}
+                      height={16}
+                      aria-hidden="true"
+                      className="mt-0.5 shrink-0 text-[var(--color-primary-text)]"
+                    />
+                    <p className="m-0 leading-relaxed">
+                      Waking up the Lusaka events server… this can take up to 30 seconds after quiet hours.
+                    </p>
+                  </div>
+                )}
                 {[0, 1, 2, 3, 4].map((idx) => (
                   <div
                     key={idx}
@@ -721,6 +741,7 @@ export const ExplorePage: React.FC = () => {
           areaLabel={areaLabel}
           emptyStateCopy={emptyStateCopy}
           isLoading={eventsQuery.isPending}
+          isSlowLoad={isSlowLoad}
           isError={eventsQuery.isError}
           onRetry={() => void eventsQuery.refetch()}
           onResetArea={handleResetArea}

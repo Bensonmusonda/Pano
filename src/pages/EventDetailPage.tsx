@@ -17,6 +17,7 @@ import { formatEventTimeRange } from '../lib/formatDate';
 import { PANO_ICONS } from '../lib/icons';
 import { readCachedEventDetail, saveEventDetailOfflineCache } from '../lib/offlineCache';
 import { useOnlineStatus } from '../lib/useOnlineStatus';
+import { useSlowLoad } from '../lib/useSlowLoad';
 import { useAuth } from '../state/AuthContext';
 import { useSaved } from '../state/SavedContext';
 
@@ -139,6 +140,7 @@ export const EventDetailPage: React.FC = () => {
       eventQuery.error.status === 404);
 
   const event = eventQuery.data ?? (!isOnline && eventId ? readCachedEventDetail(eventId) : undefined);
+  const isSlowLoad = useSlowLoad(eventQuery.isPending && !event && isOnline);
   const isOwnEvent = Boolean(currentUser && event && event.organizer.id === currentUser.id);
 
   return (
@@ -226,6 +228,24 @@ export const EventDetailPage: React.FC = () => {
         <main className="mx-auto max-w-2xl px-4 py-6 pb-16">
           {eventQuery.isPending && !event ? (
             <div aria-busy="true" aria-label="Loading event details" className="space-y-6">
+              {isSlowLoad && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-start gap-2.5 rounded-[var(--radius-md)] bg-[var(--color-bg-subtle)] px-4 py-3 text-[var(--text-body-sm-size)] text-[var(--color-text-secondary)]"
+                >
+                  <Icon
+                    icon={PANO_ICONS.clock}
+                    width={18}
+                    height={18}
+                    aria-hidden="true"
+                    className="mt-0.5 shrink-0 text-[var(--color-primary-text)]"
+                  />
+                  <p className="m-0">
+                    Waking up the Lusaka events server… this can take up to 30 seconds after quiet hours.
+                  </p>
+                </div>
+              )}
               <Skeleton className="aspect-[16/10] w-full rounded-[var(--radius-lg)]" />
               <div className="space-y-3">
                 <Skeleton className="h-8 w-3/4" />

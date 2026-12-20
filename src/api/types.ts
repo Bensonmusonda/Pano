@@ -85,6 +85,7 @@ export interface UserProfile extends UserSummary {
   email: string;
   themePreference: ThemePreference;
   savedEventIds: string[];
+  hasPassword?: boolean;
   createdAt: string;
 }
 

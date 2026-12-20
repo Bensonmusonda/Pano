@@ -2,13 +2,21 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Icon } from '@iconify/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { deleteAccount, listBlockedUsers } from '../api';
+import {
+  deleteAccount,
+  listBlockedUsers,
+  requestEmailOtp,
+  resetPasswordWithOtp,
+  updatePassword,
+} from '../api';
 import { AppShell } from '../components/layout/AppShell';
 import { PageHeader } from '../components/layout/PageHeader';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Toast } from '../components/ui/Toast';
+import { env } from '../config/env';
 import { PANO_ICONS } from '../lib/icons';
 import { getOfflineCacheStats, isOfflineSimulated } from '../lib/offlineCache';
+import { getPasswordRuleChecks, validatePasswordStrength } from '../lib/password';
 import {
   FONT_SCALE_OPTIONS,
   PALETTE_FAMILIES,
@@ -31,6 +39,15 @@ export const SettingsPage: React.FC = () => {
 
   const [cacheCount, setCacheCount] = useState(() => getOfflineCacheStats().count);
   const [offlineSim, setOfflineSim] = useState(() => isOfflineSimulated());
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [passwordResetMode, setPasswordResetMode] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [resetOtpCode, setResetOtpCode] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [passwordPending, setPasswordPending] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -81,6 +98,85 @@ export const SettingsPage: React.FC = () => {
     }
     deleteAccountMutation.mutate();
   };
+
+  const openPasswordModal = () => {
+    setPasswordResetMode(false);
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setResetOtpCode('');
+    setShowNewPassword(false);
+    setPasswordError(null);
+    setPasswordModalOpen(true);
+  };
+
+  const handleSendResetCodeInSettings = async () => {
+    if (!currentUser) return;
+    setPasswordError(null);
+    setPasswordPending(true);
+    try {
+      await requestEmailOtp({ email: currentUser.email });
+      setResetOtpCode('');
+      setPasswordResetMode(true);
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : 'Unable to send verification code.');
+    } finally {
+      setPasswordPending(false);
+    }
+  };
+
+  const handleSubmitPassword = async () => {
+    if (!currentUser) return;
+    setPasswordError(null);
+
+    if (passwordResetMode) {
+      if (resetOtpCode.trim().length !== 6) {
+        setPasswordError('Enter the 6-digit verification code sent to your email.');
+        return;
+      }
+    } else if (currentUser.hasPassword && !currentPassword) {
+      setPasswordError('Enter your current password.');
+      return;
+    }
+
+    const strengthError = validatePasswordStrength(newPassword, currentUser.email);
+    if (strengthError) {
+      setPasswordError(strengthError);
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('New passwords do not match.');
+      return;
+    }
+
+    setPasswordPending(true);
+    try {
+      if (passwordResetMode) {
+        const res = await resetPasswordWithOtp({
+          email: currentUser.email,
+          code: resetOtpCode.trim(),
+          newPassword,
+        });
+        setCurrentUser(res.user);
+      } else {
+        const updated = await updatePassword({
+          currentPassword: currentUser.hasPassword ? currentPassword : undefined,
+          newPassword,
+        });
+        setCurrentUser(updated);
+      }
+      setPasswordModalOpen(false);
+      setToastMessage(
+        currentUser.hasPassword ? 'Password updated.' : 'Password added to your account.',
+      );
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : 'Unable to update password.');
+    } finally {
+      setPasswordPending(false);
+    }
+  };
+
+  const passwordRuleChecks = getPasswordRuleChecks(newPassword);
 
   const familyLabel = PALETTE_FAMILIES.find((f) => f.id === paletteFamily)?.label ?? 'Pastel';
   const swatchName = getAccentSwatch(accentColor).name;
@@ -215,6 +311,33 @@ export const SettingsPage: React.FC = () => {
               <div className="divide-y divide-[var(--color-border-divider)] overflow-hidden rounded-[var(--radius-lg)] bg-[var(--color-bg-subtle)]">
                 <button
                   type="button"
+                  onClick={openPasswordModal}
+                  className="flex min-h-[64px] w-full items-center gap-3.5 px-4 py-3 text-left hover:bg-[var(--color-bg-muted)] transition-colors"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--color-bg-surface)] text-[var(--color-text-secondary)]">
+                    <Icon icon={PANO_ICONS.lock} width={20} height={20} aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)]">
+                      {currentUser.hasPassword ? 'Change password' : 'Set a password'}
+                    </span>
+                    <span className="block truncate text-[var(--text-caption-size)] text-[var(--color-text-secondary)]">
+                      {currentUser.hasPassword
+                        ? 'Update your sign-in password'
+                        : 'Add a password alongside email codes'}
+                    </span>
+                  </span>
+                  <Icon
+                    icon={PANO_ICONS.chevronRight}
+                    width={18}
+                    height={18}
+                    aria-hidden="true"
+                    className="shrink-0 text-[var(--color-text-muted)]"
+                  />
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => void handleLogout()}
                   className="flex min-h-[56px] w-full items-center gap-3.5 px-4 py-3 text-left text-[var(--text-body-sm-size)] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-bg-muted)] transition-colors"
                 >
@@ -294,6 +417,197 @@ export const SettingsPage: React.FC = () => {
             )}
           </section>
         </main>
+
+        {currentUser && (
+          <ConfirmDialog
+            isOpen={passwordModalOpen}
+            title={
+              passwordResetMode
+                ? 'Reset password'
+                : currentUser.hasPassword
+                  ? 'Change password'
+                  : 'Set a password'
+            }
+            description={
+              passwordResetMode
+                ? `Enter the 6-digit code sent to ${currentUser.email} and choose a new password.`
+                : currentUser.hasPassword
+                  ? 'Update your sign-in password. Any other signed-in devices will be signed out.'
+                  : 'Add a password so you can sign in with email and password anytime.'
+            }
+            confirmLabel={
+              passwordResetMode
+                ? 'Reset password'
+                : currentUser.hasPassword
+                  ? 'Update password'
+                  : 'Save password'
+            }
+            cancelLabel="Cancel"
+            tone="primary"
+            isPending={passwordPending}
+            onConfirm={() => void handleSubmitPassword()}
+            onClose={() => setPasswordModalOpen(false)}
+          >
+            <div className="space-y-3.5">
+              {passwordResetMode ? (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="settings-reset-otp"
+                    className="text-[var(--text-caption-size)] font-semibold text-[var(--color-text-secondary)]"
+                  >
+                    6-digit email code
+                  </label>
+                  <input
+                    id="settings-reset-otp"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    value={resetOtpCode}
+                    onChange={(e) => {
+                      setPasswordError(null);
+                      setResetOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    }}
+                    placeholder="000000"
+                    className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] px-3.5 text-[var(--text-body-size)] tracking-[0.22em] font-semibold text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] tabular-nums"
+                  />
+                  {env.enableDevControls && (
+                    <p className="m-0 text-[var(--text-caption-size)] text-[var(--color-text-muted)] tabular-nums">
+                      Demo mode: use code 123456
+                    </p>
+                  )}
+                </div>
+              ) : (
+                currentUser.hasPassword && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="settings-current-pw"
+                        className="text-[var(--text-caption-size)] font-semibold text-[var(--color-text-secondary)]"
+                      >
+                        Current password
+                      </label>
+                      <button
+                        type="button"
+                        disabled={passwordPending}
+                        onClick={() => void handleSendResetCodeInSettings()}
+                        className="text-[var(--text-caption-size)] font-semibold text-[var(--color-primary-text)] hover:underline underline-offset-2 disabled:opacity-60"
+                      >
+                        Forgot? Use email code
+                      </button>
+                    </div>
+                    <input
+                      id="settings-current-pw"
+                      type="password"
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      onChange={(e) => {
+                        setPasswordError(null);
+                        setCurrentPassword(e.target.value);
+                      }}
+                      placeholder="Enter your current password"
+                      className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] px-3.5 text-[var(--text-body-sm-size)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
+                    />
+                  </div>
+                )
+              )}
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="settings-new-pw"
+                  className="text-[var(--text-caption-size)] font-semibold text-[var(--color-text-secondary)]"
+                >
+                  New password
+                </label>
+                <div className="relative">
+                  <input
+                    id="settings-new-pw"
+                    type={showNewPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => {
+                      setPasswordError(null);
+                      setNewPassword(e.target.value);
+                    }}
+                    placeholder="Create a new password"
+                    className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] pl-3.5 pr-12 text-[var(--text-body-sm-size)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword((prev) => !prev)}
+                    aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-0 top-0 flex h-[48px] w-[48px] items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                  >
+                    <Icon
+                      icon={showNewPassword ? PANO_ICONS.eyeClosed : PANO_ICONS.eye}
+                      width={20}
+                      height={20}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
+                <ul
+                  aria-label="Password requirements"
+                  className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-1 p-0 pt-0.5 text-[var(--text-caption-size)]"
+                >
+                  {(
+                    [
+                      { ok: passwordRuleChecks.minLength, label: '8+ characters' },
+                      { ok: passwordRuleChecks.hasUppercase, label: 'Uppercase (A–Z)' },
+                      { ok: passwordRuleChecks.hasLowercase, label: 'Lowercase (a–z)' },
+                      { ok: passwordRuleChecks.hasNumber, label: 'Number (0–9)' },
+                    ] as const
+                  ).map((rule) => (
+                    <li
+                      key={rule.label}
+                      className={`flex items-center gap-1.5 transition-colors ${
+                        rule.ok
+                          ? 'font-medium text-[var(--color-primary-text)]'
+                          : 'text-[var(--color-text-muted)]'
+                      }`}
+                    >
+                      <Icon
+                        icon={PANO_ICONS.check}
+                        width={14}
+                        height={14}
+                        aria-hidden="true"
+                        className={rule.ok ? 'opacity-100' : 'opacity-35'}
+                      />
+                      <span>{rule.label}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="settings-confirm-pw"
+                  className="text-[var(--text-caption-size)] font-semibold text-[var(--color-text-secondary)]"
+                >
+                  Confirm new password
+                </label>
+                <input
+                  id="settings-confirm-pw"
+                  type={showNewPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => {
+                    setPasswordError(null);
+                    setConfirmPassword(e.target.value);
+                  }}
+                  placeholder="Re-enter your new password"
+                  className="h-[48px] w-full rounded-[var(--radius-md)] border border-[var(--color-border-input)] bg-[var(--color-bg-surface)] px-3.5 text-[var(--text-body-sm-size)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)]"
+                />
+              </div>
+
+              {passwordError && (
+                <p role="alert" className="pano-alert-error">
+                  {passwordError}
+                </p>
+              )}
+            </div>
+          </ConfirmDialog>
+        )}
 
         <ConfirmDialog
           isOpen={deleteModalOpen}

@@ -15,6 +15,7 @@ from app.schemas import (
     OtpRequestPayload,
     OtpVerifyPayload,
     RegisterPasswordPayload,
+    ResetPasswordPayload,
 )
 from app.security import (
     clear_session_cookie,
@@ -231,6 +232,113 @@ async def login_with_password(
         raise AppError("This account has been suspended.", status_code=403, code="ACCOUNT_SUSPENDED")
     if user.status == "deleted":
         raise AppError("Invalid email or password.", status_code=401, code="INVALID_CREDENTIALS")
+
+    raw_token = await create_user_session(db, user, request, response)
+    profile = await serialize_user_profile(db, user)
+    await db.commit()
+    return AuthResponseDTO(user=profile, sessionToken=raw_token)
+
+
+@router.post("/password/reset", response_model=AuthResponseDTO)
+async def reset_password_with_otp(
+    payload: ResetPasswordPayload,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> AuthResponseDTO:
+    settings = get_settings()
+    email = str(payload.email).strip().lower()
+    code = payload.code.strip()
+    now = datetime.now(UTC)
+    ip_hash = hash_client_ip(request)
+
+    await enforce_rate_limit(
+        db,
+        bucket_key=f"pw_reset_ip:{ip_hash}",
+        max_hits=10,
+        window_seconds=900,
+    )
+    await enforce_rate_limit(
+        db,
+        bucket_key=f"pw_reset_email:{email}",
+        max_hits=6,
+        window_seconds=900,
+    )
+
+    otp_row = (
+        await db.execute(
+            select(AuthOtpCode)
+            .where(
+                AuthOtpCode.destination == email,
+                AuthOtpCode.channel == "email",
+                AuthOtpCode.consumed_at.is_(None),
+            )
+            .order_by(AuthOtpCode.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    if otp_row is None or otp_row.expires_at <= now:
+        raise AppError(
+            "Verification code expired or not found. Please request a new code.",
+            status_code=400,
+            code="OTP_EXPIRED",
+        )
+
+    if otp_row.attempts >= 5:
+        raise AppError(
+            "Too many incorrect attempts. Please request a new verification code.",
+            status_code=429,
+            code="OTP_LOCKED",
+        )
+
+    is_dev_shortcut = (
+        settings.env != "production"
+        and settings.dev_expose_otp_hint
+        and not settings.brevo_api_key
+        and not settings.resend_api_key
+        and not settings.smtp_host
+        and code == "123456"
+    )
+
+    if not is_dev_shortcut and otp_row.code_hash != hash_otp_code(email, code):
+        otp_row.attempts += 1
+        await db.commit()
+        raise AppError(
+            "Incorrect verification code. Check your email and try again.",
+            status_code=400,
+            code="INVALID_OTP",
+        )
+
+    otp_row.consumed_at = now
+
+    user = (
+        await db.execute(select(User).where(User.email == email))
+    ).scalar_one_or_none()
+    if user is None or user.status == "deleted":
+        await db.commit()
+        raise AppError(
+            "No active account found for this email. Create an account instead.",
+            status_code=404,
+            code="ACCOUNT_NOT_FOUND",
+        )
+    if user.status == "suspended":
+        await db.commit()
+        raise AppError("This account has been suspended.", status_code=403, code="ACCOUNT_SUSPENDED")
+
+    user.password_hash = hash_password(payload.newPassword)
+    if user.email_verified_at is None:
+        user.email_verified_at = now
+    if email in settings.admin_email_set and user.role != "admin":
+        user.role = "admin"
+    user.updated_at = now
+
+    # Revoke all previous sessions when a password is reset
+    await db.execute(
+        update(AuthSession)
+        .where(AuthSession.user_id == user.id, AuthSession.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
 
     raw_token = await create_user_session(db, user, request, response)
     profile = await serialize_user_profile(db, user)

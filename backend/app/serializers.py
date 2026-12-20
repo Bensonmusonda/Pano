@@ -164,6 +164,7 @@ async def serialize_user_profile(db: AsyncSession, user: User) -> UserProfileDTO
         isSuspended=(user.status == "suspended") or None,
         themePreference=theme,  # type: ignore[arg-type]
         savedEventIds=[str(eid) for eid in saved_rows],
+        hasPassword=bool(user.password_hash),
         createdAt=to_iso_utc(user.created_at),
     )
 
